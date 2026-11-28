@@ -222,6 +222,13 @@ class SettingsActivity : AppCompatActivity() {
         if (!b.swAuto.isChecked && (proto == null || proto < 1)) return toast("protocolVersion 不合法")
         if (heap == null || heap !in 192..2048) return toast("堆内存建议 192~2048 MB")
 
+        // 离线登录必须有 ID，否则代理会卡在认证（日志只有一句 profile 204）
+        if (accountTypes[b.spAccount.selectedItemPosition].first == "offline" &&
+            b.etUsername.text?.toString().isNullOrBlank()
+        ) {
+            return toast("离线登录要填游戏 ID，否则连不上")
+        }
+
         val version = McVersions.nameAt(b.spVersion.selectedItemPosition)
         Prefs.serverHost = host
         Prefs.serverPort = port

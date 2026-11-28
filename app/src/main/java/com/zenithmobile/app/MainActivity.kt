@@ -358,6 +358,20 @@ class MainActivity : AppCompatActivity() {
                     confirmInstall()
                     return
                 }
+                // 离线登录必须有 ID，否则代理会卡在认证阶段（日志里只有一句 profile 204）
+                if (Prefs.accountType == "offline" && Prefs.username.isBlank()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("还差一个游戏 ID")
+                        .setMessage(
+                            "你选的是离线登录，需要填一个游戏 ID（进服显示的名字）。\n\n" +
+                                "顺便提醒：离线账号只能进关闭了正版验证的服务器，" +
+                                "2b2t、3c3u 这类正版服是进不去的。"
+                        )
+                        .setPositiveButton("去填") { _, _ -> openDrawerTo(SettingsActivity::class.java) }
+                        .setNegativeButton("取消", null)
+                        .show()
+                    return
+                }
                 maybeAskBattery()
                 ConfigRepo.apply(this)
                 ProxyService.start(this)
