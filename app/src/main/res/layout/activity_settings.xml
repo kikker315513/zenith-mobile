@@ -309,11 +309,93 @@
                     android:textSize="14sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <!-- 服务器密码：离线服进服后 /login 用 -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilServerPassword"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="服务器密码（/login 后面那个，可留空）"
+                app:boxBackgroundColor="@color/input_bg"
+                app:boxStrokeColor="@color/accent"
+                app:endIconMode="password_toggle">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etServerPassword"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="进服自动登录指令"
+                android:textColor="@color/text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilLoginCmd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="/login {password}"
+                app:boxBackgroundColor="@color/input_bg"
+                app:boxStrokeColor="@color/accent">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etLoginCmd"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="2"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/chipLoginCmd"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="2dp"
+                android:text="默认就是大多数离线服的 /login。有的服改成了 /l，有的第一次要 /register，点上面的预设一键换；全都不对就自己写。&#10;{password} 会被换成上面的密码，{user} 会被换成游戏 ID；留空则不自动登录。"
+                android:textColor="@color/text_dim"
+                android:textSize="10.5sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swAutoLogin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="进服后自动发送（真正站进服务器之后才发，排队时不发）"
+                android:textColor="@color/text"
+                android:textSize="13sp" />
+
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/swAutoConnect"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:text="启动后自动连接服务器 (autoConnect)"
                 android:textColor="@color/text"
                 android:textSize="13sp" />

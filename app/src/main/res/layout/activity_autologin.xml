@@ -68,7 +68,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="44dp"
-                    android:text="进服后自动发送下面的指令"
+                    android:text="进服后自动登录（用账号页填的密码）"
                     android:textColor="@color/text"
                     android:textSize="14sp" />
 
@@ -79,6 +79,50 @@
                     android:text="适用于需要先 /login 才让动的离线服。代理连上、真正站进服务器之后才发，排队时不发。"
                     android:textColor="@color/text_dim"
                     android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="进服后先发这条" />
+
+                <TextView
+                    android:id="@+id/tvLoginPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_input"
+                    android:fontFamily="monospace"
+                    android:padding="10dp"
+                    android:text="/login {password}"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvPasswordState"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/text_dim"
+                    android:textSize="11sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEditLogin"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="2dp"
+                    android:text="去账号页改指令 / 填密码"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -125,7 +169,7 @@
                     style="@style/CardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="要发的指令（一条一行，按顺序）" />
+                    android:text="之后再发（可选，一条一行）" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:layout_width="match_parent"
@@ -135,13 +179,13 @@
                     app:boxStrokeColor="@color/accent">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etCmds"
+                        android:id="@+id/etExtra"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:fontFamily="monospace"
                         android:gravity="top|start"
                         android:inputType="textMultiLine"
-                        android:minLines="4"
+                        android:minLines="3"
                         android:textColor="@color/text"
                         android:textSize="13sp" />
                 </com.google.android.material.textfield.TextInputLayout>
@@ -151,7 +195,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="以 / 开头的当指令，其余当聊天发出去。&#10;例：&#10;/login 你的密码&#10;/tpa 朋友的名字"
+                    android:text="以 / 开头的当指令，其余当聊天发出去。&#10;例：&#10;/tpa 朋友的名字&#10;/home"
                     android:textColor="@color/text_dim"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -161,7 +205,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="3dp"
-                android:text="密码只存在这台手机的本地配置里，日志和通知里会被替换成 ****。&#10;如果服务器要 /register，把两条都写进去，按顺序发就行。"
+                android:text="密码只存在这台手机的本地配置里，日志和通知里会被替换成 ****。&#10;上面的登录指令里写 {password} 就会自动套用这个密码，换号不用改指令。&#10;如果服务器要 /register，把它写进上面的追加区，按顺序发就行。"
                 android:textColor="@color/text_dim"
                 android:textSize="10.5sp" />
         </LinearLayout>

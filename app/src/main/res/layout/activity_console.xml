@@ -62,19 +62,6 @@
             android:textSize="10.5sp" />
     </ScrollView>
 
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:scrollbars="none">
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipQuick"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:singleLine="true" />
-    </HorizontalScrollView>
-
     <!-- 发送目标：终端（给代理下命令）/ 游戏内（聊天和指令） -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -126,6 +113,19 @@
             android:textColor="@color/text_dim"
             android:textSize="10.5sp" />
     </LinearLayout>
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:scrollbars="none">
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/chipQuick"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:singleLine="true" />
+    </HorizontalScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"

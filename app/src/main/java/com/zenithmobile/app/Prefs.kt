@@ -12,6 +12,25 @@ object Prefs {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("zenith_mobile", Context.MODE_PRIVATE)
+        migrateLegacyLogin()
+    }
+
+    /**
+     * 老版本只有一坨 auto_login_cmds 文本框。升级后拆成「登录指令模板 + 追加指令」，
+     * 第一条当模板（顺手把示例里的"你的密码"换成占位符），剩下的进追加区。
+     */
+    private fun migrateLegacyLogin() {
+        if (sp.contains("login_cmd_tpl")) return
+        val legacy = sp.getString("auto_login_cmds", null) ?: return
+        val lines = legacy.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        if (lines.isEmpty()) return
+        val first = lines.first()
+            .replace("你的密码", "{password}")
+            .replace("你的密碼", "{password}")
+        sp.edit()
+            .putString("login_cmd_tpl", first)
+            .putString("extra_cmds", lines.drop(1).joinToString("\n"))
+            .apply()
     }
 
     // ---- 目标 MC 服务器 ----
@@ -199,6 +218,28 @@ object Prefs {
     var autoLoginCmds: String
         get() = sp.getString("auto_login_cmds", "/login 你的密码") ?: ""
         set(v) = sp.edit().putString("auto_login_cmds", v).apply()
+
+    /**
+     * 服务器登录密码（离线服进服后 /login 用的那个）。
+     * 只存在本机，日志里会被 AutoLogin 打码。
+     */
+    var serverPassword: String
+        get() = sp.getString("server_password", "") ?: ""
+        set(v) = sp.edit().putString("server_password", v).apply()
+
+    /**
+     * 登录指令模板。支持两个占位符：
+     *  {password} → [serverPassword]，{user} → [username]
+     * 默认 /login {password}，够覆盖绝大多数离线服；改过指令的服可以自己写。
+     */
+    var loginCmdTemplate: String
+        get() = sp.getString("login_cmd_tpl", "/login {password}") ?: ""
+        set(v) = sp.edit().putString("login_cmd_tpl", v).apply()
+
+    /** 登录之后还要发的其它指令，一条一行 */
+    var extraCmds: String
+        get() = sp.getString("extra_cmds", "") ?: ""
+        set(v) = sp.edit().putString("extra_cmds", v).apply()
 
     // ---- 日志页的发送目标 ----
     /** true = 发到游戏（聊天 / 指令）；false = 发到代理终端 */

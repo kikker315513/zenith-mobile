@@ -29,6 +29,7 @@ class SettingsActivity : AppCompatActivity() {
         loadValues()
         setupSpinners()
         setupPresets()
+        setupLoginCmdPresets()
         bindListeners()
         renderPreview()
         loading = false
@@ -63,6 +64,9 @@ class SettingsActivity : AppCompatActivity() {
         b.etBindPort.setText(Prefs.bindPort.toString())
         b.etProtocol.setText(Prefs.protocolVersion.toString())
         b.etUsername.setText(Prefs.username)
+        b.etServerPassword.setText(Prefs.serverPassword)
+        b.etLoginCmd.setText(Prefs.loginCmdTemplate)
+        b.swAutoLogin.isChecked = Prefs.autoLoginEnabled
         b.etHeap.setText(Prefs.maxHeapMb.toString())
         b.swAuto.isChecked = Prefs.autoProtocol
         b.swDisable2b2t.isChecked = Prefs.disableViaOn2b2t
@@ -84,6 +88,18 @@ class SettingsActivity : AppCompatActivity() {
         b.spAccount.setSelection(
             accountTypes.indexOfFirst { it.first == Prefs.accountType }.coerceAtLeast(0)
         )
+
+        b.spAccount.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                if (loading) return
+                // 切到离线时，如果指令模板还是空的，就把最常见的 /login 填回去
+                if (accountTypes[pos].first == "offline" && b.etLoginCmd.text.isNullOrBlank()) {
+                    b.etLoginCmd.setText("/login {password}")
+                }
+            }
+
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
 
         b.spVersion.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
@@ -148,6 +164,63 @@ class SettingsActivity : AppCompatActivity() {
             }
             b.chipPresets.addView(chip)
         }
+    }
+
+    /**
+     * 登录指令预设。国内离线服就那几种写法，点一下直接换掉输入框，
+     * 省得用户自己猜 `/login`、`/l`、`/register` 哪个才是对的。
+     */
+    private fun setupLoginCmdPresets() {
+        val presets = listOf(
+            "/login {password}" to "/login",
+            "/l {password}" to "/l",
+            "/register {password} {password}" to "/register",
+            "/login {password}\n/register {password} {password}" to "先注册再登录"
+        )
+        presets.forEach { (tpl, label) ->
+            val chip = Chip(this).apply {
+                text = label
+                isCheckable = false
+                setTextColor(getColor(R.color.text))
+                chipBackgroundColor = android.content.res.ColorStateList.valueOf(
+                    getColor(R.color.card_stroke)
+                )
+                setOnClickListener {
+                    b.etLoginCmd.setText(tpl)
+                    b.etLoginCmd.setSelection(tpl.length)
+                }
+            }
+            b.chipLoginCmd.addView(chip)
+        }
+        val custom = Chip(this).apply {
+            text = "其他 / 自定义"
+            isCheckable = false
+            setTextColor(getColor(R.color.text))
+            chipBackgroundColor = android.content.res.ColorStateList.valueOf(
+                getColor(R.color.card_stroke)
+            )
+            setOnClickListener {
+                b.etLoginCmd.setText("")
+                b.etLoginCmd.requestFocus()
+                b.etLoginCmd.setSelection(0)
+                toast("直接在框里写你的登录指令，{password} 会替换成上面的密码")
+            }
+        }
+        b.chipLoginCmd.addView(custom)
+
+        val clear = Chip(this).apply {
+            text = "不要自动登录"
+            isCheckable = false
+            setTextColor(getColor(R.color.text))
+            chipBackgroundColor = android.content.res.ColorStateList.valueOf(
+                getColor(R.color.card_stroke)
+            )
+            setOnClickListener {
+                b.etLoginCmd.setText("")
+                b.swAutoLogin.isChecked = false
+            }
+        }
+        b.chipLoginCmd.addView(clear)
     }
 
     private fun bindListeners() {
@@ -230,6 +303,9 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         val version = McVersions.nameAt(b.spVersion.selectedItemPosition)
+        val password = b.etServerPassword.text?.toString().orEmpty()
+        val loginTpl = b.etLoginCmd.text?.toString()?.trim().orEmpty()
+
         Prefs.serverHost = host
         Prefs.serverPort = port
         Prefs.bindPort = bindPort
@@ -239,9 +315,21 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.disableViaOn2b2t = b.swDisable2b2t.isChecked
         Prefs.accountType = accountTypes[b.spAccount.selectedItemPosition].first
         Prefs.username = b.etUsername.text?.toString()?.trim().orEmpty()
+        Prefs.serverPassword = password
+        Prefs.loginCmdTemplate = loginTpl
+        // 指令模板清空了就别再自动发，否则每次进服都会白跑一趟
+        Prefs.autoLoginEnabled = b.swAutoLogin.isChecked && loginTpl.isNotEmpty()
         Prefs.maxHeapMb = heap
         Prefs.keepAwake = b.swAwake.isChecked
         Prefs.autoConnect = b.swAutoConnect.isChecked
+        AutoLogin.reset()
+
+        val note = when {
+            b.swAutoLogin.isChecked && loginTpl.isEmpty() -> "；登录指令是空的，已关掉自动登录"
+            b.swAutoLogin.isChecked && password.isBlank() && loginTpl.contains("{password}") ->
+                "；密码没填，{password} 那条会被跳过"
+            else -> ""
+        }
 
         val text = ConfigRepo.apply(this)
         renderPreview(text)
@@ -249,7 +337,7 @@ class SettingsActivity : AppCompatActivity() {
         if (ProxyRunner.isAlive) {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("已保存")
-                .setMessage("配置写好了，需要重启代理才生效。现在重启吗？")
+                .setMessage("配置写好了，需要重启代理才生效。现在重启吗？$note")
                 .setPositiveButton("重启") { _, _ ->
                     ProxyRunner.stop()
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -259,7 +347,7 @@ class SettingsActivity : AppCompatActivity() {
                 .setNegativeButton("稍后", null)
                 .show()
         } else {
-            toast("已保存并写入 config.json")
+            toast("已保存并写入 config.json$note")
         }
     }
 
