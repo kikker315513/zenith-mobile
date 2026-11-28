@@ -81,6 +81,19 @@ object Prefs {
         get() = sp.getString("email", "") ?: ""
         set(v) = sp.edit().putString("email", v.trim()).apply()
 
+    /**
+     * 离线账号进「混合验证服」（3c3u 这类 simultaneously 支持正版/离线的服）用。
+     *
+     * 打开后 config 里写 offlineUUID = 全零，登录时 LoginStart 发 0000...0000，
+     * 服务器据此判定为纯离线客户端 → 不发加密请求 → 直接放行。
+     * 如果客户端发的是按名字算出来的 UUID，服务器会当成「第三方认证」并踢掉：
+     *   You are not logged into your Minecraft online account.
+     *   We do not accept third-party auth server. Please use offline account instead.
+     */
+    var offlineCompat: Boolean
+        get() = sp.getBoolean("offline_compat", true)
+        set(v) = sp.edit().putBoolean("offline_compat", v).apply()
+
     var autoConnect: Boolean
         get() = sp.getBoolean("auto_connect", true)
         set(v) = sp.edit().putBoolean("auto_connect", v).apply()

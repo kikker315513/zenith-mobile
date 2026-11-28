@@ -237,8 +237,10 @@ class MainActivity : AppCompatActivity() {
      * 但日志里只有一句英文，看着就像"卡住了"。
      */
     private fun promptLoginIssue(issue: LoginIssues.Issue) {
-        // 只有"必须正版"值得打断；皮肤/令牌那类在日志里留一行就够，别老弹窗
-        if (issue.kind != LoginIssues.Kind.NEED_PREMIUM) {
+        val important = issue.kind == LoginIssues.Kind.NEED_PREMIUM ||
+            issue.kind == LoginIssues.Kind.THIRD_PARTY_AUTH
+        // 皮肤/令牌那类在日志里留一行就够，别老弹窗
+        if (!important) {
             toast(LoginIssues.explain(issue.kind).first)
             return
         }
@@ -247,6 +249,21 @@ class MainActivity : AppCompatActivity() {
         shownIssueAt = now
 
         val (title, body) = LoginIssues.explain(issue.kind)
+
+        // 3c3u 这类混合验证服：改一个开关就能进，直接给一键打开
+        if (issue.kind == LoginIssues.Kind.THIRD_PARTY_AUTH) {
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(body)
+                .setPositiveButton("打开离线兼容模式") { _, _ -> enableOfflineCompat() }
+                .setNeutralButton("打开设置") { _, _ ->
+                    startActivity(Intent(this, SettingsActivity::class.java))
+                }
+                .setNegativeButton("知道了", null)
+                .show()
+            return
+        }
+
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(body)
@@ -262,6 +279,20 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("知道了", null)
             .show()
+    }
+
+    /** 打开"离线兼容模式"（离线客户端登录包不带 UUID），让 3c3u 这类服放行 */
+    private fun enableOfflineCompat() {
+        Prefs.offlineCompat = true
+        runCatching { ConfigRepo.apply(this) }
+        LoginIssues.clear()
+        if (ProxyRunner.isAlive) {
+            toast("已打开，正在重启代理…")
+            ProxyRunner.stop()
+            Handler(Looper.getMainLooper()).postDelayed({ ProxyService.start(this) }, 2500)
+        } else {
+            toast("已打开，下次启动代理时生效")
+        }
     }
 
     /** 一键把账号类型换成微软设备码登录，并停掉当前这次注定失败的连接 */
@@ -364,8 +395,8 @@ class MainActivity : AppCompatActivity() {
                         .setTitle("还差一个游戏 ID")
                         .setMessage(
                             "你选的是离线登录，需要填一个游戏 ID（进服显示的名字）。\n\n" +
-                                "顺便提醒：离线账号只能进关闭了正版验证的服务器，" +
-                                "2b2t、3c3u 这类正版服是进不去的。"
+                                "顺便提醒：纯正版服离线进不去；像 3c3u 这种正版/离线都收的服，" +
+                                "要在「设置 → MC 账号」里把「离线兼容模式」开着。"
                         )
                         .setPositiveButton("去填") { _, _ -> openDrawerTo(SettingsActivity::class.java) }
                         .setNegativeButton("取消", null)

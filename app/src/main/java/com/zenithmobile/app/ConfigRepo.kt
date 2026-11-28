@@ -80,6 +80,13 @@ object ConfigRepo {
         if (Prefs.username.isNotEmpty()) auth.put("username", Prefs.username)
         if (Prefs.email.isNotEmpty()) auth.put("email", Prefs.email)
         auth.put("openBrowserOnLogin", false)
+        // 离线兼容模式：LoginStart 发全零 UUID，服务器才不会把离线客户端误判成
+        // "第三方认证服务器"（3c3u.org 实测：发 nameUUID 会被要求正版验证并踢掉）
+        if (Prefs.accountType.equals("offline", true) && Prefs.offlineCompat) {
+            auth.put("offlineUUID", "00000000-0000-0000-0000-000000000000")
+        } else {
+            auth.remove("offlineUUID")
+        }
 
         // ---- Discord 集成（官方自带，填 token + 频道 ID 就能在 DC 里收通知/发指令）----
         val dc = root.optJSONObject("discord")

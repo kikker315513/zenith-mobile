@@ -46,9 +46,11 @@ class AboutActivity : AppCompatActivity() {
                 "主页的连接卡片里有一个队列数字，靠 2b2t.vc 接口 + 服务器列表协议，" +
                 "不用启动游戏，也不用先启动代理。",
             "离线登录进不去？" to
-                "离线账号只能进关闭了正版验证的服务器。像 2b2t、3c3u 这种开了正版验证的服，" +
-                "日志里会出现「Cannot join online mode server with offline auth」——" +
-                "这不是卡住，是服务器不接受。App 会弹一个说明，点「改用微软登录」就能切过去。",
+                "纯正版服（2b2t）离线一定进不去，日志里是「Cannot join online mode server with offline auth」，" +
+                "App 会弹说明，点「改用微软登录」即可。\n\n" +
+                "3c3u 这种正版/离线都收的服要另一种姿势：设置 → MC 账号 → 打开「离线兼容模式」。" +
+                "开了以后登录包里不带 UUID，服务器才会把你当纯离线客户端放行；" +
+                "否则它会以为你在用第三方认证服，踢人时写 We do not accept third-party auth server。",
             "进服自动登录" to
                 "三条杠 →「进服自动登录」：把 /login 密码 这类指令写进去，" +
                 "代理真正站进服务器之后会自动按顺序发（排队时不发）。" +

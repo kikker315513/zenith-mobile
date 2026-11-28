@@ -32,6 +32,7 @@ class SettingsActivity : AppCompatActivity() {
         setupLoginCmdPresets()
         bindListeners()
         renderPreview()
+        refreshOfflineBox()
         loading = false
     }
 
@@ -58,6 +59,14 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** 「离线兼容模式」只对离线账号有意义，正版账号直接藏起来 */
+    private fun refreshOfflineBox() {
+        val type = accountTypes.getOrNull(b.spAccount.selectedItemPosition)?.first
+            ?: Prefs.accountType
+        b.boxOfflineCompat.visibility =
+            if (type.equals("offline", true)) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
     private fun loadValues() {
         b.etHost.setText(Prefs.serverHost)
         b.etPort.setText(Prefs.serverPort.toString())
@@ -67,6 +76,7 @@ class SettingsActivity : AppCompatActivity() {
         b.etServerPassword.setText(Prefs.serverPassword)
         b.etLoginCmd.setText(Prefs.loginCmdTemplate)
         b.swAutoLogin.isChecked = Prefs.autoLoginEnabled
+        b.swOfflineCompat.isChecked = Prefs.offlineCompat
         b.etHeap.setText(Prefs.maxHeapMb.toString())
         b.swAuto.isChecked = Prefs.autoProtocol
         b.swDisable2b2t.isChecked = Prefs.disableViaOn2b2t
@@ -91,6 +101,7 @@ class SettingsActivity : AppCompatActivity() {
 
         b.spAccount.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                refreshOfflineBox()
                 if (loading) return
                 // 切到离线时，如果指令模板还是空的，就把最常见的 /login 填回去
                 if (accountTypes[pos].first == "offline" && b.etLoginCmd.text.isNullOrBlank()) {
@@ -314,6 +325,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.protocolVersion = proto ?: (McVersions.protocolOf(version) ?: 769)
         Prefs.disableViaOn2b2t = b.swDisable2b2t.isChecked
         Prefs.accountType = accountTypes[b.spAccount.selectedItemPosition].first
+        Prefs.offlineCompat = b.swOfflineCompat.isChecked
         Prefs.username = b.etUsername.text?.toString()?.trim().orEmpty()
         Prefs.serverPassword = password
         Prefs.loginCmdTemplate = loginTpl
