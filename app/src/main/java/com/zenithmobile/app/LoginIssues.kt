@@ -38,6 +38,7 @@ object LoginIssues {
         private set
 
     private var lastAt = 0L
+    private var lastKind: Kind? = null
     private const val COOLDOWN_MS = 30_000L
 
     private val listeners = CopyOnWriteArrayList<(Issue) -> Unit>()
@@ -61,6 +62,7 @@ object LoginIssues {
     fun clear() {
         last = null
         lastAt = 0L
+        lastKind = null
     }
 
     fun scan(ctx: Context, line: String) {
@@ -71,11 +73,14 @@ object LoginIssues {
             else -> return
         }
         val now = System.currentTimeMillis()
-        // 正版服那条最要紧，不受冷却限制地更新"当前问题"，但通知仍然节流
         val issue = Issue(kind, line.trim(), now)
+        // 正版服那条最要紧，不受冷却限制地更新"当前问题"，但通知仍然节流
         if (kind == Kind.NEED_PREMIUM) last = issue
-        if (now - lastAt < COOLDOWN_MS) return
+        // 冷却按"同一类问题"算：离线登录失败时前面常先冒一条"拿不到档案"（204），
+        // 如果共用一个冷却，真正要说清楚的那条就会被吞掉。
+        if (kind == lastKind && now - lastAt < COOLDOWN_MS) return
         lastAt = now
+        lastKind = kind
         if (kind != Kind.NEED_PREMIUM) last = issue
 
         if (kind == Kind.NEED_PREMIUM) notify(ctx, issue)
