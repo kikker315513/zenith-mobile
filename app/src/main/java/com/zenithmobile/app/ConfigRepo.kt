@@ -46,6 +46,18 @@ object ConfigRepo {
         bind.put("port", Prefs.bindPort)
         // 监听地址固定 0.0.0.0：手机本机、同 WiFi、同一 VPN 内都能连
 
+        // 客户端 -> 代理这一段的身份校验。verifyUsers=true 时离线客户端会被踢
+        // （Failed to verify username / 无效会话），手机上默认关掉。
+        val allowOffline = Prefs.allowOfflineClients
+        server.put("verifyUsers", !allowOffline)
+        // 白名单在离线账号下不会自动收录（官方只在非离线账号时 autoAddClient），
+        // 空列表会把所有人挡在 "no whitelist?"，所以允许离线连入时一并关掉。
+        val extra = server.optJSONObject("extra")
+            ?: JSONObject().also { server.put("extra", it) }
+        val wl = extra.optJSONObject("whitelist")
+            ?: JSONObject().also { extra.put("whitelist", it) }
+        wl.put("enable", !allowOffline)
+
         // ---- 目标 MC 服务器 ----
         val client = root.optJSONObject("client") ?: JSONObject().also { root.put("client", it) }
         val dest = client.optJSONObject("server") ?: JSONObject().also { client.put("server", it) }

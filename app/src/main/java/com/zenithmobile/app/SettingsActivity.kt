@@ -81,6 +81,7 @@ class SettingsActivity : AppCompatActivity() {
         b.swAuto.isChecked = Prefs.autoProtocol
         b.swDisable2b2t.isChecked = Prefs.disableViaOn2b2t
         b.swAutoConnect.isChecked = Prefs.autoConnect
+        b.swAllowOffline.isChecked = Prefs.allowOfflineClients
         b.swAwake.isChecked = Prefs.keepAwake
         b.etProtocol.isEnabled = !Prefs.autoProtocol
     }
@@ -334,6 +335,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.maxHeapMb = heap
         Prefs.keepAwake = b.swAwake.isChecked
         Prefs.autoConnect = b.swAutoConnect.isChecked
+        Prefs.allowOfflineClients = b.swAllowOffline.isChecked
         AutoLogin.reset()
 
         val note = when {
@@ -379,6 +381,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun buildPreview(version: String, auto: Boolean, proto: Int): String = buildString {
         append("server.bind.port   = ").append(b.etBindPort.text).append('\n')
+        append("server.verifyUsers = ").append(!b.swAllowOffline.isChecked).append('\n')
         append("client.server      = ").append(b.etHost.text).append(':').append(b.etPort.text).append('\n')
         append("client.autoConnect = ").append(b.swAutoConnect.isChecked).append('\n')
         append("client.viaversion.autoProtocolVersion = ").append(auto).append('\n')

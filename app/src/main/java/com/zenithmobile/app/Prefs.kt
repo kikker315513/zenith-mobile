@@ -98,6 +98,18 @@ object Prefs {
         get() = sp.getBoolean("auto_connect", true)
         set(v) = sp.edit().putBoolean("auto_connect", v).apply()
 
+    /**
+     * 是否允许离线客户端连进「手机上的代理服务器」。
+     *
+     * 对应 config 的 server.verifyUsers（取反）。开着时 verifyUsers=false，
+     * 代理不再要求客户端做 Mojang 校验，离线客户端能进；
+     * 关掉时 verifyUsers=true，离线客户端会报 Failed to verify username，
+     * 正版客户端令牌失效则报「登录失败：无效会话」。
+     */
+    var allowOfflineClients: Boolean
+        get() = sp.getBoolean("allow_offline_clients", true)
+        set(v) = sp.edit().putBoolean("allow_offline_clients", v).apply()
+
     // ---- 性能 ----
     var maxHeapMb: Int
         get() = sp.getInt("max_heap", 512)

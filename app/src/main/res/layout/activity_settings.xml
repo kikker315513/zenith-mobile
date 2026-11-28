@@ -163,6 +163,23 @@
                 android:text="同一 WiFi 下的电脑 / 平板，或者连了同一个 VPN（ZeroTier、Tailscale、热点）的设备，都能用这台手机的内网地址加端口连进来，不用再改别的设置。"
                 android:textColor="@color/text_dim"
                 android:textSize="11sp" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/swAllowOffline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="允许离线客户端连进来（关掉本机正版验证）"                android:textColor="@color/text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="2dp"
+                    android:text="开了这个，才轮到「客户端 → 手机代理」这一段。&#10;关掉的话，代理会要求连进来的客户端走正版验证：离线登录的客户端会报 Failed to verify username，正版但令牌失效的会报「登录失败：无效会话」。&#10;同时也会打开代理的白名单（离线账号下白名单不会自动收录，空列表会把人挡在 no whitelist?）。&#10;手机上绝大多数人用的是离线/第三方启动器，所以默认就是开的。开了以后，能连到这个端口的人都能用你的身份进服，别把端口暴露给不可信的网络。"
+                android:textColor="@color/text_dim"
+                android:textSize="10.5sp" />
         </LinearLayout>
 
         <!-- 版本兼容 -->
