@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
+import androidx.appcompat.app.AppCompatDelegate
 
 class App : Application() {
 
@@ -13,6 +14,7 @@ class App : Application() {
         super.onCreate()
         instance = this
         Prefs.init(this)
+        applyTheme()
         // 每个页面起来时统一刷一次系统栏颜色，不靠 theme（部分 ROM 不认 theme 里的 statusBarColor）
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
@@ -48,5 +50,20 @@ class App : Application() {
         const val CHANNEL_PROXY = "proxy_status"
         lateinit var instance: App
             private set
+
+        /**
+         * 把 Prefs 里的主题选择落到 AppCompatDelegate。
+         * 必须在任何 Activity 起来之前调用（放在 Application.onCreate 里），
+         * 否则第一屏会按系统默认色起来、切一次主题才变。
+         */
+        fun applyTheme() {
+            AppCompatDelegate.setDefaultNightMode(
+                when (Prefs.themeMode) {
+                    "light" -> AppCompatDelegate.MODE_NIGHT_NO
+                    "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+                    else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                }
+            )
+        }
     }
 }

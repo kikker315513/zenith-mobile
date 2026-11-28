@@ -1,14 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    浅色（默认）。深色同名同值在 values-night/colors.xml。
+    两套都必须存在：只写一套的话，另一套会缺色导致编译失败。
+    配色原则：底、卡片、描边三层要拉开一点，否则浅色下卡片会"糊"在背景里。
+-->
 <resources>
-    <color name="bg">#0B0F14</color>
-    <color name="card">#141A22</color>
-    <color name="card_stroke">#1F2A36</color>
-    <color name="text">#E6EDF3</color>
-    <color name="text_dim">#8B98A5</color>
-    <color name="accent">#25D0C0</color>
-    <color name="accent_dim">#1A8F85</color>
-    <color name="ok">#4ADE80</color>
-    <color name="warn">#FBBF24</color>
-    <color name="err">#F87171</color>
-    <color name="track">#1E2A36</color>
+    <color name="bg">#F4F6F9</color>
+    <color name="card">#FFFFFF</color>
+    <color name="card_stroke">#E1E6EC</color>
+    <color name="text">#101619</color>
+    <color name="text_dim">#5B6773</color>
+    <color name="accent">#0A7A6F</color>
+    <color name="accent_dim">#075E56</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="ok">#15803D</color>
+    <color name="warn">#B45309</color>
+    <color name="err">#D02929</color>
+    <color name="track">#E6EAEF</color>
+
+    <!-- 输入框 / 日志底色：浅色下用极浅灰，和纯白卡片区分开 -->
+    <color name="input_bg">#F7F9FB</color>
+    <color name="drawer_bg">#FFFFFF</color>
+    <color name="log_text">#28323C</color>
+    <color name="scrim">#66000000</color>
+    <!-- 启动页永远是深色（品牌画面），不随主题走 -->
+    <color name="splash_bg">#0B0F14</color>
 </resources>

@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Zenith" parent="Theme.Material3.Dark.NoActionBar">
+    <!--
+        DayNight：浅色/深色两套配色由 values 与 values-night 自动切换，
+        具体用哪套由 Prefs.themeMode 通过 AppCompatDelegate 决定（跟随系统 / 强制浅 / 强制深）。
+    -->
+    <style name="Theme.Zenith" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
-        <item name="colorOnPrimary">#04120F</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
         <item name="colorPrimaryContainer">@color/accent_dim</item>
+        <item name="colorOnPrimaryContainer">@color/on_primary</item>
         <item name="colorSecondary">@color/accent</item>
         <item name="android:colorBackground">@color/bg</item>
         <item name="colorSurface">@color/card</item>
@@ -13,13 +18,13 @@
         <item name="colorOnSurfaceVariant">@color/text_dim</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
         <item name="android:windowBackground">@color/bg</item>
     </style>
 
-    <!-- 启动页专用：窗口底色和动画背景一致，冷启动那一帧不会白闪 -->
+    <!-- 启动页：窗口底色固定深色，和动画画布一致，冷启动那一帧不会白闪 -->
     <style name="Theme.Zenith.Splash" parent="Theme.Zenith">
-        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/splash_bg</item>
     </style>
 
     <style name="CardTitle">

@@ -75,7 +75,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="2"
                     android:hint="地址"
-                    app:boxBackgroundColor="#0F151C"
+                    app:boxBackgroundColor="@color/input_bg"
                     app:boxStrokeColor="@color/accent">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -93,7 +93,7 @@
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:hint="端口"
-                    app:boxBackgroundColor="#0F151C"
+                    app:boxBackgroundColor="@color/input_bg"
                     app:boxStrokeColor="@color/accent">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -131,7 +131,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:hint="监听端口"
-                app:boxBackgroundColor="#0F151C"
+                app:boxBackgroundColor="@color/input_bg"
                 app:boxStrokeColor="@color/accent">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -218,7 +218,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:hint="protocolVersion"
-                app:boxBackgroundColor="#0F151C"
+                app:boxBackgroundColor="@color/input_bg"
                 app:boxStrokeColor="@color/accent">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -282,12 +282,22 @@
                 android:background="@drawable/bg_input"
                 android:paddingHorizontal="10dp" />
 
+            <TextView
+                android:id="@+id/tvAccountHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="2dp"
+                android:text="选「离线」只能进关闭了正版验证的服务器；进 2b2t、3c3u 这类正版服会被踢，日志里写的是 Cannot join online mode server with offline auth。"
+                android:textColor="@color/text_dim"
+                android:textSize="10.5sp" />
+
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:hint="游戏 ID（正版可留空，登录时自动填）"
-                app:boxBackgroundColor="#0F151C"
+                app:boxBackgroundColor="@color/input_bg"
                 app:boxStrokeColor="@color/accent">
 
                 <com.google.android.material.textfield.TextInputEditText
@@ -329,7 +339,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:hint="JVM 最大堆 (MB，建议 384~768)"
-                app:boxBackgroundColor="#0F151C"
+                app:boxBackgroundColor="@color/input_bg"
                 app:boxStrokeColor="@color/accent">
 
                 <com.google.android.material.textfield.TextInputEditText

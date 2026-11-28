@@ -268,7 +268,7 @@
                         android:maxLines="1"
                         android:text="localhost:25565"
                         android:textColor="@color/accent"
-                        android:textIsSelectable="true"
+                        android:longClickable="true"
                         android:textSize="18.5sp"
                         android:textStyle="bold" />
 
@@ -310,7 +310,7 @@
                     android:maxLines="1"
                     android:text="正在检测…"
                     android:textColor="@color/accent"
-                    android:textIsSelectable="true"
+                    android:longClickable="true"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -630,7 +630,7 @@
         android:layout_width="284dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="#101820"
+        android:background="@color/drawer_bg"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
         android:paddingTop="28dp"
@@ -661,13 +661,36 @@
             android:layout_marginBottom="8dp"
             android:background="@color/card_stroke" />
 
+        <!-- 菜单项放进 ScrollView：以后再加功能也不会在矮屏上被挤出屏幕 -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSettings"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:gravity="start|center_vertical"
             android:text="服务器 / 版本"
+            android:textAlignment="viewStart"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAutoLogin"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="start|center_vertical"
+            android:text="进服自动登录"
             android:textAlignment="viewStart"
             android:textSize="14sp" />
 
@@ -711,6 +734,26 @@
             android:textAlignment="viewStart"
             android:textSize="14sp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAppearance"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="start|center_vertical"
+            android:text="外观 · 浅色 / 深色"
+            android:textAlignment="viewStart"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnShare"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="start|center_vertical"
+            android:text="让外网的朋友连进来"
+            android:textAlignment="viewStart"
+            android:textSize="14sp" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
@@ -727,14 +770,13 @@
             android:textAlignment="viewStart"
             android:textSize="14sp" />
 
-        <Space
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
+            </LinearLayout>
+        </ScrollView>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:text="ZenithProxy 3.8.2\n内嵌 OpenJDK 25 arm64"
             android:textColor="@color/text_dim"
             android:textSize="10.5sp" />

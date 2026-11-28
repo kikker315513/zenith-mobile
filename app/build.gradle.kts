@@ -32,8 +32,8 @@ android {
         // 对外发布从 1.0.0 起算。versionCode 用 100 而不是 1：
         // 测试期已经发过 1.7.0(10) / 1.8.0(11)，code 必须大于它们才能覆盖安装，
         // 否则只能先卸载（会丢配置）。之后发布按 101、102 递增。
-        versionCode = 102
-        versionName = "1.0.2"
+        versionCode = 103
+        versionName = "1.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

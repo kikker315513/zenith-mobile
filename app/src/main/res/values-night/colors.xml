@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色（跟随系统深色 / 手动选深色时生效）-->
+<resources>
+    <color name="bg">#0B0F14</color>
+    <color name="card">#141A22</color>
+    <color name="card_stroke">#1F2A36</color>
+    <color name="text">#E6EDF3</color>
+    <color name="text_dim">#8B98A5</color>
+    <color name="accent">#25D0C0</color>
+    <color name="accent_dim">#1A8F85</color>
+    <color name="on_primary">#04120F</color>
+    <color name="ok">#4ADE80</color>
+    <color name="warn">#FBBF24</color>
+    <color name="err">#F87171</color>
+    <color name="track">#1E2A36</color>
+
+    <color name="input_bg">#0F151C</color>
+    <color name="drawer_bg">#101820</color>
+    <color name="log_text">#B8C7D4</color>
+    <color name="scrim">#B3000000</color>
+    <color name="splash_bg">#0B0F14</color>
+</resources>

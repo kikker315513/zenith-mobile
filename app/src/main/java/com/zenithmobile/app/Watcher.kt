@@ -58,6 +58,8 @@ object Watcher {
             }
 
             checkNear(ctx, st)
+            // 进服后自动打 /login 之类（关掉就没动作）
+            runCatching { AutoLogin.onTick(ctx, st) }
         }
     }
 
@@ -125,6 +127,7 @@ object Watcher {
         loop?.let { handler?.removeCallbacks(it) }
         handler = null
         loop = null
+        AutoLogin.reset()
         synchronized(lock) {
             // 代理停了，下次启动别拿旧状态做对比
             lastTs = -1L

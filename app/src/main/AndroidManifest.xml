@@ -68,6 +68,22 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <activity
+            android:name=".AppearanceActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".AutoLoginActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".PublicActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <service
             android:name=".ProxyService"
             android:exported="false"

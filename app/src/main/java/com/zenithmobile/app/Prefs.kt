@@ -173,6 +173,39 @@ object Prefs {
         get() = sp.getString("near_whitelist", "") ?: ""
         set(v) = sp.edit().putString("near_whitelist", v).apply()
 
+    // ---- 外观 ----
+    /** system（跟随系统）| light | dark */
+    var themeMode: String
+        get() = sp.getString("theme_mode", "system") ?: "system"
+        set(v) = sp.edit().putString("theme_mode", v).apply()
+
+    /** 关掉之后：主页氛围光不跑、进场动画直接显示（省电 / 觉得晃眼时用） */
+    var reduceMotion: Boolean
+        get() = sp.getBoolean("reduce_motion", false)
+        set(v) = sp.edit().putBoolean("reduce_motion", v).apply()
+
+    // ---- 进服自动登录 / 自动指令 ----
+    /** 进服后自动把下面几条指令发到游戏里（/login 密码 这类） */
+    var autoLoginEnabled: Boolean
+        get() = sp.getBoolean("auto_login_enabled", false)
+        set(v) = sp.edit().putBoolean("auto_login_enabled", v).apply()
+
+    /** 进服后等几秒再发，留出服务器加载地形的时间 */
+    var autoLoginDelaySec: Int
+        get() = sp.getInt("auto_login_delay", 5)
+        set(v) = sp.edit().putInt("auto_login_delay", v.coerceIn(1, 120)).apply()
+
+    /** 一条一行，按顺序发；以 / 开头的当指令发 */
+    var autoLoginCmds: String
+        get() = sp.getString("auto_login_cmds", "/login 你的密码") ?: ""
+        set(v) = sp.edit().putString("auto_login_cmds", v).apply()
+
+    // ---- 日志页的发送目标 ----
+    /** true = 发到游戏（聊天 / 指令）；false = 发到代理终端 */
+    var consoleSendToServer: Boolean
+        get() = sp.getBoolean("console_send_server", false)
+        set(v) = sp.edit().putBoolean("console_send_server", v).apply()
+
     // ---- 内置插件版本（决定要不要覆盖旧插件）----
     var bundledPluginRev: Int
         get() = sp.getInt("bundled_plugin_rev", 0)

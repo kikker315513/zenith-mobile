@@ -23,6 +23,12 @@ class SplashActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // 「减少动效」开着就直接进主页，不演这一段
+        if (Prefs.reduceMotion) {
+            go()
+            return
+        }
+
         val logo = SplashLogoView(this).apply {
             setBackgroundColor(Color.rgb(11, 15, 20))
             onLaunch = { go() }

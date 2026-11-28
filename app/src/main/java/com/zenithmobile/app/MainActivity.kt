@@ -50,6 +50,12 @@ class MainActivity : AppCompatActivity() {
         ui.post { promptDeviceCode(dc) }
     }
 
+    /** 登录失败（离线进正版服之类）：只在 App 前台时弹，后台靠通知 */
+    private val loginListener: (LoginIssues.Issue) -> Unit = { issue ->
+        ui.post { promptLoginIssue(issue) }
+    }
+    private var shownIssueAt = 0L
+
     private val ticker = object : Runnable {
         override fun run() {
             refresh()
@@ -78,6 +84,9 @@ class MainActivity : AppCompatActivity() {
         b.btnNotify.setOnClickListener { openDrawerTo(NotifyActivity::class.java) }
         b.btnPlugins.setOnClickListener { openDrawerTo(PluginsActivity::class.java) }
         b.btnEvents.setOnClickListener { openDrawerTo(EventsActivity::class.java) }
+        b.btnAutoLogin.setOnClickListener { openDrawerTo(AutoLoginActivity::class.java) }
+        b.btnAppearance.setOnClickListener { openDrawerTo(AppearanceActivity::class.java) }
+        b.btnShare.setOnClickListener { openDrawerTo(PublicActivity::class.java) }
         b.btnAbout.setOnClickListener { openDrawerTo(AboutActivity::class.java) }
 
         b.tvCoords.setOnClickListener {
@@ -99,12 +108,28 @@ class MainActivity : AppCompatActivity() {
         }
         b.btnCopyLan.setOnClickListener { copyAddress() }
 
+        // 长按地址直接给复制入口。
+        // 以前这两个 TextView 是 textIsSelectable=true，指望系统的选择菜单，
+        // 但主页每 1.5 秒刷新会重设 text，选择状态被清掉 → 菜单刚冒出来就消失。
+        b.tvAddress.setOnLongClickListener {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            val addr = "localhost:${Prefs.bindPort}"
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("server address", addr))
+            toast("已复制 $addr（只有这台手机能连）")
+            true
+        }
+        b.tvLanAddress.setOnLongClickListener {
+            copyAddress()
+            true
+        }
+
         b.tvEnvDetail.setOnLongClickListener {
             confirmInstall()
             true
         }
 
         Alerts.addListener(deviceListener)
+        LoginIssues.addListener(loginListener)
         handleIntent(intent)
 
         askNotificationPermission()
@@ -133,6 +158,14 @@ class MainActivity : AppCompatActivity() {
      * 和启动页那边"箭头飞走"接上，整体就不会是一次生硬的跳转。
      */
     private fun playIntro() {
+        // 设置了"减少动效"就跳过，直接把界面摆好
+        if (Prefs.reduceMotion) {
+            listOf(b.topBar, b.cardPlayer, b.cardConn, b.cardPerf).forEach {
+                it.alpha = 1f
+                it.translationY = 0f
+            }
+            return
+        }
         val blocks = listOf(b.topBar, b.cardPlayer, b.cardConn, b.cardPerf)
         val dy = 22f * resources.displayMetrics.density
         blocks.forEachIndexed { i, v ->
@@ -155,6 +188,8 @@ class MainActivity : AppCompatActivity() {
         refresh()
         // 从通知点进来 / 切回前台时，如果刚拿到验证码就直接弹出来
         Alerts.last?.let { promptDeviceCode(it) }
+        // 登录失败后切到后台、再回来时补一次提示
+        LoginIssues.last?.let { promptLoginIssue(it) }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -196,6 +231,54 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 把代理日志里的失败原因翻译成用户能看懂的话，并给出下一步。
+     * 最典型的是「离线账号进正版服」—— 这类问题用户在群里问得最多，
+     * 但日志里只有一句英文，看着就像"卡住了"。
+     */
+    private fun promptLoginIssue(issue: LoginIssues.Issue) {
+        // 只有"必须正版"值得打断；皮肤/令牌那类在日志里留一行就够，别老弹窗
+        if (issue.kind != LoginIssues.Kind.NEED_PREMIUM) {
+            toast(LoginIssues.explain(issue.kind).first)
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (now - shownIssueAt < 60_000) return
+        shownIssueAt = now
+
+        val (title, body) = LoginIssues.explain(issue.kind)
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton("改用微软登录") { _, _ -> switchToMicrosoft() }
+            .setNeutralButton("复制服务器地址") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(
+                    android.content.ClipData.newPlainText(
+                        "server", "${Prefs.serverHost}:${Prefs.serverPort}"
+                    )
+                )
+                toast("已复制，方便去问服主/换服")
+            }
+            .setNegativeButton("知道了", null)
+            .show()
+    }
+
+    /** 一键把账号类型换成微软设备码登录，并停掉当前这次注定失败的连接 */
+    private fun switchToMicrosoft() {
+        Prefs.accountType = "device_code"
+        runCatching { ConfigRepo.apply(this) }
+        LoginIssues.clear()
+        if (ProxyRunner.isAlive) {
+            ProxyRunner.stop()
+            ProxyService.stop(this)
+            toast("已切换为微软登录，重新点「启动代理」，按弹出的验证码登录即可")
+        } else {
+            toast("已切换为微软登录，启动代理后按提示输入验证码")
+        }
+        refresh()
+    }
+
     override fun onPause() {
         ui.removeCallbacks(ticker)
         // 后台没必要继续呼吸，回前台时 refresh() 会重新开
@@ -207,6 +290,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         Alerts.removeListener(deviceListener)
+        LoginIssues.removeListener(loginListener)
         io.shutdown()
         super.onDestroy()
     }
@@ -351,7 +435,7 @@ class MainActivity : AppCompatActivity() {
 
         // 地址：本机一个，网络上可能有多个（WiFi / USB 共享 / 组网）。
         // 以前把"类型 + IP + 现在走这个"塞进同一行，一长就折行、被裁，所以拆成主地址 + 一行小字说明。
-        b.tvAddress.text = "localhost:${Prefs.bindPort}"
+        b.tvAddress.setTextIfChanged("localhost:${Prefs.bindPort}")
         val rows = NetInfo.connectable()
         lastAddresses = rows
         val active = NetInfo.activeIfaceName(this)
@@ -360,27 +444,31 @@ class MainActivity : AppCompatActivity() {
             ?: rows.firstOrNull { it.kind == "USB 共享" }
             ?: rows.firstOrNull()
         if (primary != null) {
-            b.tvLanAddress.text = "${primary.ip}:${Prefs.bindPort}"
-            b.tvLanKind.text = buildString {
+            b.tvLanAddress.setTextIfChanged("${primary.ip}:${Prefs.bindPort}")
+            b.tvLanKind.setTextIfChanged(buildString {
                 append(primary.kind)
                 if (primary.name.isNotEmpty()) append(" · ").append(primary.name)
                 if (active != null && primary.name == active) append(" · 当前线路")
                 if (rows.size > 1) append(" · 另有 ${rows.size - 1} 个，点复制选")
-            }
-            b.tvLanLabel.text = "电脑 / 平板连过来填这个："
+            })
+            b.tvLanLabel.setTextIfChanged("电脑 / 平板连过来填这个：")
             b.btnCopyLan.alpha = 1f
         } else {
-            b.tvLanAddress.text = "暂时没有局域网地址"
-            b.tvLanKind.text = "开 USB 网络共享，或连上同一个 WiFi"
-            b.tvLanLabel.text = "别的设备要连进来，得先有局域网："
+            b.tvLanAddress.setTextIfChanged("暂时没有局域网地址")
+            b.tvLanKind.setTextIfChanged("开 USB 网络共享，或连上同一个 WiFi")
+            b.tvLanLabel.setTextIfChanged("别的设备要连进来，得先有局域网：")
             b.btnCopyLan.alpha = 0.5f
         }
-        b.tvRoute.text = "→ ${Prefs.serverHost}:${Prefs.serverPort} · MC ${Prefs.targetVersion}"
-        b.tvFooter.text = if (rows.any { it.kind == "USB 共享" }) {
-            "手机自己玩填 localhost；电脑要连就先开 USB 网络共享，地址用上面那个。"
-        } else {
-            "同一 WiFi / 热点 / ZeroTier / Tailscale 的设备，都填上面那个地址。"
-        }
+        b.tvRoute.setTextIfChanged(
+            "→ ${Prefs.serverHost}:${Prefs.serverPort} · MC ${Prefs.targetVersion}"
+        )
+        b.tvFooter.setTextIfChanged(
+            if (rows.any { it.kind == "USB 共享" }) {
+                "手机自己玩填 localhost；电脑要连就先开 USB 网络共享，地址用上面那个。"
+            } else {
+                "同一 WiFi / 热点 / ZeroTier / Tailscale 的设备，都填上面那个地址。"
+            }
+        )
         b.btnRun.isEnabled = !installing
 
         // 性能
@@ -577,7 +665,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val drawerItems by lazy {
-        listOf(b.btnSettings, b.btnConsole, b.btnNotify, b.btnPlugins, b.btnEvents, b.btnAbout)
+        listOf(
+            b.btnSettings, b.btnAutoLogin, b.btnConsole, b.btnNotify,
+            b.btnPlugins, b.btnEvents, b.btnAppearance, b.btnShare, b.btnAbout
+        )
     }
 
     /**
@@ -587,7 +678,7 @@ class MainActivity : AppCompatActivity() {
      * 全部由滑动进度驱动，所以往回拉的时候也会原路退回去。
      */
     private fun setupDrawer() {
-        b.drawer.setScrimColor(0xB3000000.toInt())
+        b.drawer.setScrimColor(ContextCompat.getColor(this, R.color.scrim))
         drawerItems.forEach { it.alpha = 0f }
 
         b.drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
@@ -865,6 +956,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(s: String) =
         android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
+
+    /**
+     * 内容没变就别重设。
+     *
+     * 主页每秒多刷一次，每次都 setText 的话：
+     *  1) 文本被重新排版，长按选中会被系统取消（这就是"复制框闪一下就没了"）；
+     *  2) 无谓地触发 measure/layout，低端机会看出来在抖。
+     */
+    private fun android.widget.TextView.setTextIfChanged(value: CharSequence) {
+        if (text?.toString() == value.toString()) return
+        text = value
+    }
 
     companion object {
         const val EXTRA_COPY_CODE = "extra_copy_code"

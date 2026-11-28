@@ -117,6 +117,8 @@ object ProxyRunner {
                     // 登录验证码 / 上下线 / 排队：抓出来弹提示、推送到 QQ / Discord
                     runCatching { Alerts.scan(ctx, line) }
                     runCatching { Notify.scan(ctx, line) }
+                    // "离线账号进正版服" 这类失败原因要翻译成人话
+                    runCatching { LoginIssues.scan(ctx, line) }
                     if (line.contains("ZenithProxy started!")) {
                         state = State.RUNNING
                         notifyChanged()
@@ -156,14 +158,19 @@ object ProxyRunner {
         }.apply { isDaemon = true }.start()
     }
 
-    /** 向代理终端发送一行命令（等价于官方 launcher 里的输入） */
-    fun command(line: String): Boolean {
+    /**
+     * 向代理终端发送一行命令（等价于官方 launcher 里的输入）。
+     *
+     * quiet = true 时不回显到日志 —— 发 /login 密码走的就是这条路，
+     * 不然密码会明文躺在控制台里，截图发群里就漏了。
+     */
+    fun command(line: String, quiet: Boolean = false): Boolean {
         val w = stdin ?: return false
         return try {
             w.write(line)
             w.newLine()
             w.flush()
-            LogBus.append("> $line")
+            if (!quiet) LogBus.append("> $line")
             true
         } catch (t: Throwable) {
             LogBus.append("[系统] 命令发送失败: ${t.message}")

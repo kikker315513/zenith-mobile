@@ -100,6 +100,11 @@ class AuroraView @JvmOverloads constructor(
     }
 
     private fun start() {
+        // 开了「减少动效」就停在当前这一帧：光斑还在（当静态背景），但不再逐帧重绘
+        if (Prefs.reduceMotion) {
+            invalidate()
+            return
+        }
         if (!animator.isStarted) {
             animator.start()
             // 从上次停下的位置继续，回到前台时不会"跳"一下

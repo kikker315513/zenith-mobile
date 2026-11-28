@@ -18,7 +18,8 @@ class SparklineView @JvmOverloads constructor(
     private val maxPoints = 60
     private val values = ArrayDeque<Float>()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#25D0C0")
+        // 跟主题走：浅色下用深一点的青，深色下才是亮青
+        color = ctx.getColor(R.color.accent)
         strokeWidth = 2.5f
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
@@ -26,7 +27,7 @@ class SparklineView @JvmOverloads constructor(
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1E2A36")
+        color = ctx.getColor(R.color.track)
         strokeWidth = 1f
     }
 

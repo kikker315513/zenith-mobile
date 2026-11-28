@@ -19,10 +19,14 @@ import androidx.core.view.WindowInsetsControllerCompat
  */
 object SystemBars {
 
-    /** 所有页面统一：状态栏 / 导航栏都刷成界面底色，图标强制浅色 */
+    /** 所有页面统一：状态栏 / 导航栏都刷成界面底色，图标跟着底色走 */
     fun apply(activity: Activity) {
         val w = activity.window
-        val bg = ContextCompat.getColor(activity, R.color.bg)
+        // 启动页永远是深色画布，不能跟着主题刷成浅色（会成一条白带）
+        val splash = activity is SplashActivity
+        val bg = ContextCompat.getColor(
+            activity, if (splash) R.color.splash_bg else R.color.bg
+        )
 
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
         w.clearFlags(
@@ -33,7 +37,11 @@ object SystemBars {
         // 主界面让 Aurora 透到状态栏里（内容自己用 inset 让位），其余页面直接刷成底色。
         // 注意 Application 的 onActivityCreated 比 Activity.onCreate 晚一步，
         // 所以这里必须按页面类型判断，否则会把主界面的透明状态栏又刷回实色。
-        w.statusBarColor = if (activity is MainActivity) Color.TRANSPARENT else bg
+        w.statusBarColor = when {
+            splash -> bg
+            activity is MainActivity -> Color.TRANSPARENT
+            else -> bg
+        }
         w.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // 有些 ROM 会在导航栏上画一条浅色分隔线，一并抹掉
@@ -45,10 +53,12 @@ object SystemBars {
             w.isNavigationBarContrastEnforced = false
         }
 
-        // 深色底 → 图标必须是浅色，否则就是白底白字
+        // 底是浅色 → 图标用深色；底是深色 → 图标用浅色。
+        // 之前这里写死 false，浅色主题下就会变成白底白字（时间、电量看不见）。
+        val light = !splash && activity.resources.getBoolean(R.bool.light_system_bars)
         val c = WindowInsetsControllerCompat(w, w.decorView)
-        c.isAppearanceLightStatusBars = false
-        c.isAppearanceLightNavigationBars = false
+        c.isAppearanceLightStatusBars = light
+        c.isAppearanceLightNavigationBars = light
     }
 
     /**
