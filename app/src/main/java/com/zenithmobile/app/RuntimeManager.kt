@@ -37,6 +37,9 @@ object RuntimeManager {
      * 解压 + 赋权 + 自检。阻塞调用，请放在后台线程。
      * @param onProgress (百分比 0..100, 说明文字)
      */
+    /** 下载好的 pack 文件（优先）；没有则从 assets 读（老版本兼容） */
+    fun packFile(ctx: Context): File = File(ctx.cacheDir, "runtime/jre-arm64.pack")
+
     fun install(ctx: Context, onProgress: (Int, String) -> Unit): Result<String> {
         return try {
             val dir = jreDir(ctx)
@@ -44,19 +47,22 @@ object RuntimeManager {
             dir.mkdirs()
 
             onProgress(1, "准备解压运行环境…")
-            if (!hasBundledRuntime(ctx)) {
+            val pack = packFile(ctx)
+            val hasPack = pack.exists() && pack.length() > 1_000_000
+            if (!hasPack && !hasBundledRuntime(ctx)) {
                 return Result.failure(
-                    IOException("安装包里没有内置运行环境（assets/$ASSET 缺失）")
+                    IOException("运行环境文件缺失（未下载且 assets/$ASSET 不存在）")
                 )
             }
 
             val expected = runCatching {
                 ctx.assets.open(SIZE_ASSET).bufferedReader().readText().trim().toLong()
-            }.getOrDefault(260L * 1024 * 1024)
+            }.getOrDefault(180L * 1024 * 1024)
 
             var written = 0L
             var lastPct = -1
-            ctx.assets.open(ASSET).use { raw ->
+            val input = if (hasPack) pack.inputStream() else ctx.assets.open(ASSET)
+            input.use { raw ->
                 GZIPInputStream(raw, 1 shl 16).use { gz ->
                     written = TarExtractor(dir).extract(gz) { bytes ->
                         val pct = (5 + (bytes * 85 / expected)).toInt().coerceIn(5, 90)

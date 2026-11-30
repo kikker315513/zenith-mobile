@@ -98,7 +98,7 @@ object LocalNotify {
 
         val open = PendingIntent.getActivity(
             ctx, id,
-            Intent(ctx, EventsActivity::class.java)
+            Intent(ctx, MainActivity::class.java).putExtra("events", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0

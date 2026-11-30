@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 /**
@@ -21,7 +22,7 @@ fun localProp(key: String, fallback: String = ""): String {
 
 android {
     namespace = "com.zenithmobile.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.zenithmobile.app"
@@ -29,15 +30,18 @@ android {
         // targetSdk 28 是刻意选择：Android 10+ 只对 targetSdk < 29 的应用放行
         // "从应用私有目录 exec 可执行文件"，内嵌 JRE 的 java 进程必须依赖这一点。
         targetSdk = 28
-        // 对外发布从 1.0.0 起算。versionCode 用 100 而不是 1：
-        // 测试期已经发过 1.7.0(10) / 1.8.0(11)，code 必须大于它们才能覆盖安装，
-        // 否则只能先卸载（会丢配置）。之后发布按 101、102 递增。
-        versionCode = 103
-        versionName = "1.1.0"
+        // 语义化版本 MAJOR.MINOR.PATCH
+        //   PATCH +1 = 修 Bug / 优化         MINOR +1、PATCH 归零 = 加新功能
+        //   MAJOR +1 = 重大改版 / 架构变化
+        // versionCode = MAJOR*10000 + MINOR*100 + PATCH，单调递增可直接覆盖安装
+        // （早期测试版用过 10/11 这类小号，现在远大于它们）
+        versionCode = 30301
+        versionName = "3.3.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
     }
+
 
     signingConfigs {
         create("zenith") {
@@ -69,11 +73,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
-        viewBinding = true
+        compose = true
+        buildConfig = true
     }
     androidResources {
         // 运行环境压缩包本身已经压缩过，避免二次压缩导致安装/解压变慢
@@ -92,9 +94,24 @@ android {
 }
 
 dependencies {
+    // ===== Compose 栈（对齐云析版本）=====
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
+    implementation(composeBom)
+    implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha18")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.2")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    // Theme.Material3.DayNight XML 主题需要它（冷启动防白闪）
     implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    implementation("androidx.drawerlayout:drawerlayout:1.2.0")
+    // WebView 资源加载：WebViewAssetLoader（用 https://appassets.androidplatform.net
+    // 这个可信源加载本地 assets，避免 file:// 的同源限制和文件访问权限放开）
+    implementation("androidx.webkit:webkit:1.12.1")
+    // 已移除：navigation-compose（改用 state+AnimatedContent）、appcompat/constraintlayout（Compose 项目零引用）
 }

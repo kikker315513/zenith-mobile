@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-mode="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title>Zenith Mobile</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- 背景光斑：对应 README 里的 AuroraView（3 团缓动光斑，26 秒一轮） -->
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <!-- ================= 顶部栏 ================= -->
+  <!-- 嵌入 Compose 的 SubPageScaffold 时，宿主会给 html 加 embed 类隐藏本页顶栏 -->
+  <header class="topbar" id="topbar">
+    <button class="topbar__back" id="topbar-back" aria-label="返回">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <div class="topbar__titles">
+      <div class="topbar__title" id="topbar-title">ZENITH MOBILE</div>
+      <div class="topbar__sub" id="topbar-sub">MC 代理 · 手机上跑</div>
+    </div>
+    <span class="pill pill--ok breathe" id="home-pill">运行中</span>
+  </header>
+
+  <!-- ================= 滚动区 ================= -->
+  <main class="scroll" id="scroll">
+
+    <!-- ============ 主页 ============ -->
+    <section class="page" id="page-home">
+      <div class="tag tag--native" style="margin:0 0 8px">Compose 保留 · 高频实时</div>
+      <div id="home-root">
+
+        <!-- 角色状态 -->
+        <div class="card">
+          <div class="card__head">
+            <span class="card__label">角色状态</span>
+            <span class="pill pill--ok" id="home-state">已进服</span>
+          </div>
+          <div class="bar">
+            <span class="bar__label">❤ 血量</span>
+            <div class="bar__track"><div class="bar__fill" id="home-hp-fill" style="width:90%"></div></div>
+            <span class="bar__value mono" id="home-hp-value">18.0 / 20</span>
+          </div>
+          <div class="bar">
+            <span class="bar__label">🍗 饥饿</span>
+            <div class="bar__track"><div class="bar__fill" id="home-food-fill" style="width:85%;background:var(--tertiary)"></div></div>
+            <span class="bar__value mono" id="home-food-value">17.0 / 20</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:7px">
+            <span class="coord mono" id="home-coord" data-copy="-1204 / 64 / 3312">-1204 / 64 / 3312</span>
+            <span class="dim mono" id="home-level">Lv 42 · 1830 xp</span>
+          </div>
+          <div class="dim" id="home-hint">每秒刷新 · 数据来自内置插件</div>
+        </div>
+
+        <!-- 连接 -->
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="hero__addr mono" id="home-addr" data-copy="localhost:25565">localhost:25565</span>
+            <button class="btn btn--text" data-copy="localhost:25565">复制地址</button>
+          </div>
+          <div class="dim" id="home-lanlabel">电脑 / 平板连过来填这个：</div>
+          <div class="coord mono" id="home-lanaddr" style="font-size:15px" data-copy="192.168.1.42:25565">192.168.1.42:25565</div>
+          <div class="dim" id="home-lankind">WiFi · wlan0 · 当前线路</div>
+          <div class="dim" id="home-route">→ 2b2t.org:25565 · MC 1.21.4</div>
+
+          <button class="btn btn--block" id="home-run" style="margin-top:8px">停止代理</button>
+
+          <div class="dim dim--mono" id="home-env" style="margin-top:5px;cursor:pointer">运行环境已就绪 · JAR 61 MB · 长按可重装</div>
+
+          <div class="divider"></div>
+
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="queue-big" id="home-queue-big">第 297 位</span>
+            <span class="dim" style="flex:1" id="home-queue-sub">预计 12 分钟 · 全服 1842 人</span>
+            <button class="btn btn--text" id="home-refresh">刷新</button>
+          </div>
+          <div class="dim dim--sm" id="home-status">2b2t.org:25565 · 每 30 秒自动更新</div>
+          <div class="dim dim--mono" id="home-serverline">在线 842 / 2000 · 延迟 87 ms</div>
+          <div class="dim dim--sm" id="home-motd">§c2b2t.org§r — 排队中</div>
+          <div class="dim dim--sm" style="margin-top:6px" id="home-footer">同一 WiFi / 热点 / ZeroTier / Tailscale 的设备，都填上面那个地址。</div>
+        </div>
+
+        <!-- 性能 -->
+        <div class="card">
+          <div class="card__head" style="margin-bottom:4px">
+            <span class="card__label">性能占用</span>
+            <span class="dim" id="home-threads">58 线程</span>
+            <span class="dim" id="home-uptime">运行 2 小时 14 分</span>
+          </div>
+          <canvas class="spark" id="home-spark"></canvas>
+          <div class="stat-row">
+            <div class="stat-col">
+              <div class="stat-col__label">CPU</div>
+              <div class="stat-col__value mono" id="home-cpu">12.4%</div>
+            </div>
+            <div class="stat-col">
+              <div class="stat-col__label">代理内存</div>
+              <div class="stat-col__value mono" id="home-rss">487 M</div>
+            </div>
+            <div class="stat-col">
+              <div class="stat-col__label">网络 ↓/↑</div>
+              <div class="stat-col__value mono" id="home-net">3/1K</div>
+            </div>
+            <div class="stat-col">
+              <div class="stat-col__label">电池 / 温度</div>
+              <div class="stat-col__value mono" id="home-batt">82% / 31°</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ============ 控制台 ============ -->
+    <section class="page" id="page-console">
+      <div class="tag tag--native" style="margin:0 0 8px">Compose 保留 · 虚拟滚动刚需</div>
+      <div style="display:flex;align-items:center;gap:8px;padding:0 2px 6px">
+        <span style="flex:1"></span>
+        <button class="btn btn--text" id="log-export">导出</button>
+        <button class="btn btn--text" id="log-clear">清空</button>
+      </div>
+
+      <!-- 虚拟滚动日志：DOM 行数恒定 -->
+      <div class="log-viewport" id="log-viewport">
+        <div class="log-spacer" id="log-spacer">
+          <div class="log-rows" id="log-rows"></div>
+        </div>
+      </div>
+
+      <div class="log-stats">
+        <span id="log-hint">给代理下命令</span>
+        <span id="log-count">0 行</span>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+        <div class="segmented" id="log-seg">
+          <button class="segmented__btn" data-target="terminal" aria-pressed="true">终端</button>
+          <button class="segmented__btn" data-target="server" aria-pressed="false">游戏内</button>
+        </div>
+      </div>
+
+      <div class="chips" id="log-chips">
+        <button class="chip">connect</button>
+        <button class="chip">disconnect</button>
+        <button class="chip">status</button>
+        <button class="chip">help</button>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+        <input class="field__input field__input--mono" id="log-input" placeholder="输入代理命令，例如 connect" autocomplete="off">
+        <button class="btn" id="log-send" style="width:46px;height:46px;padding:0">
+          <svg class="btn__icon" viewBox="0 0 24 24" fill="currentColor"><path d="M2 21 23 12 2 3v7l15 2-15 2z"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ============ 插件 ============ -->
+    <section class="page" id="page-plugins">
+      <div class="tag tag--native" style="margin:0 0 8px">Compose 保留 · 列表操作</div>
+      <div id="plugins-root"></div>
+    </section>
+
+    <!-- ============ 设置 ============ -->
+    <section class="page" id="page-settings">
+      <div class="tag tag--native" style="margin:0 0 8px">Compose 保留 · 47 项配置</div>
+      <div id="settings-root"></div>
+
+      <button class="doc-link" data-route="settings/about">
+        <span><span>关于 / 使用说明</span><span class="doc-link__sub">怎么用、怎么连、常见问题</span></span>
+      </button>
+      <button class="doc-link" data-route="settings/notify">
+        <span><span>通知</span><span class="doc-link__sub">10 种推送渠道 · 本地提醒</span></span>
+      </button>
+      <button class="doc-link" data-route="settings/events">
+        <span><span>角色日记</span><span class="doc-link__sub">掉血 / 死亡 / 上下线 / 靠近</span></span>
+      </button>
+      <button class="doc-link" data-route="settings/appearance">
+        <span><span>外观</span><span class="doc-link__sub">浅色 / 深色 / 跟随系统</span></span>
+      </button>
+      <button class="doc-link" data-route="settings/botctl">
+        <span><span>BotCtl 控制台</span><span class="doc-link__sub">白名单 / 喊话 / 地图 / 面板连接</span></span>
+      </button>
+    </section>
+
+    <!-- ============ 子页：关于 ============ -->
+    <section class="page" id="page-settings-about">
+      <div class="doc">
+        <div class="tag tag--web" style="margin:10px 0 0">WebView 承载 · 长文本排版</div>
+        <h1>Zenith Mobile</h1>
+        <p>把 <strong>ZenithProxy</strong> 装进手机。一键装运行环境、一键启动，实时看它吃了多少 CPU / 内存，随时改目标服务器和 MC 协议版本。</p>
+
+        <blockquote>
+          <p>Minecraft 客户端 → <code>localhost:25565</code>（手机本机）→ ZenithProxy → 目标服务器</p>
+        </blockquote>
+
+        <h2>能做什么</h2>
+        <ul>
+          <li>一键装运行环境、一键启停，前台服务常驻，锁屏也不掉</li>
+          <li>主页实时看血量 / 饱食度 / 坐标、手机 CPU / 内存 / 温度</li>
+          <li>排队显示「<strong>你排第几位</strong>」，进服后显示「已进入 · 在线多久」</li>
+          <li>角色日记：掉血、死亡、上下线、谁靠近你；本机通知 + 外部推送</li>
+          <li>进服自动发 <code>/login 密码</code> 这类指令</li>
+        </ul>
+
+        <h2>开始用</h2>
+        <ol>
+          <li>安装 APK → 打开 → <strong>一键安装运行环境</strong>（离线解压，约 1 分钟）</li>
+          <li>「服务器 / 版本」里填目标服务器，选 MC 版本</li>
+          <li>回主页点「启动代理」，看到状态变成「运行中」</li>
+          <li>MC 客户端多人游戏 → 添加服务器 → <code>localhost:25565</code></li>
+          <li>首次登录在「日志 / 控制台」里发 <code>connect</code></li>
+        </ol>
+
+        <h2>协议版本对照</h2>
+        <table>
+          <thead><tr><th>MC 版本</th><th>protocol</th></tr></thead>
+          <tbody>
+            <tr><td>1.21.4</td><td><strong>769（原生）</strong></td></tr>
+            <tr><td>1.21.2 / 1.21.3</td><td>768</td></tr>
+            <tr><td>1.21.1 / 1.21</td><td>767</td></tr>
+            <tr><td>1.20.4 / 1.20.3</td><td>765</td></tr>
+            <tr><td>1.16.5</td><td>754</td></tr>
+          </tbody>
+        </table>
+
+        <h2>局域网怎么连</h2>
+        <p>监听地址固定 <code>0.0.0.0</code>，<strong>不用自己找 IP</strong>——主页会把这台手机当前所有能用的地址列出来：</p>
+        <table>
+          <thead><tr><th>场景</th><th>填哪个</th></tr></thead>
+          <tbody>
+            <tr><td>手机自己玩</td><td><code>localhost:25565</code></td></tr>
+            <tr><td>USB 连电脑</td><td>USB 共享那一行</td></tr>
+            <tr><td>同一 WiFi 的电脑</td><td>WiFi 那一行</td></tr>
+            <tr><td>手机开热点</td><td>热点那一行</td></tr>
+            <tr><td>异地组网</td><td>VPN / 组网那一行</td></tr>
+          </tbody>
+        </table>
+        <blockquote><p>移动数据不会列出来——运营商大内网 IP 别人连不上。</p></blockquote>
+
+        <h2>常见问题</h2>
+        <h3>CPU 占用一直显示不出来？</h3>
+        <p>现在改由内置插件在<strong>代理 JVM 内部</strong>读 <code>clock_gettime</code>，不受 Android 10+ SELinux 限制。读不到才回落到 App 侧读 <code>/proc/&lt;pid&gt;/stat</code>。</p>
+
+        <h3>为什么 targetSdk 固定 28？</h3>
+        <p>Android 10+ 只对 targetSdk &lt; 29 的应用放行「从应用私有目录 exec 可执行文件」，内嵌 JRE 必须依赖这一点。<strong>这是整个方案能跑的前提</strong>，因此不适合上架应用商店。</p>
+
+        <h3>要多少空间？</h3>
+        <p>约 <strong>300 MB</strong>（JRE 解压 181 MB + jar 61 MB + 日志）。</p>
+
+        <hr>
+        <p class="dim">AGPL-3.0 · 源码即仓库 · 安装包在 QQ 群 1137754644</p>
+      </div>
+    </section>
+
+    <!-- ============ 子页：通知 ============ -->
+    <section class="page" id="page-settings-notify">
+      <div class="doc">
+        <div class="tag tag--native" style="margin:10px 0 0">Compose 保留 · 推送配置有真实逻辑</div>
+        <h1>通知</h1>
+        <p>代理的关键事件推到手机外面。10 种通道，按「省事程度」排：</p>
+
+        <h2>ntfy</h2>
+        <p>主题名（自己起）。不用电脑，最简单，订阅一个主题就能收。</p>
+
+        <h2>pushplus</h2>
+        <p>token（微信扫码拿）。国内首选，微信直接收提醒。</p>
+
+        <h2>Telegram Bot</h2>
+        <p>Bot Token + chat_id。需要有梯子的。</p>
+
+        <h2>Bark</h2>
+        <p>设备 Key。iPhone 用户看这个。</p>
+
+        <h2>企业微信群机器人</h2>
+        <p>Webhook 地址。公司 / 家庭群都行。</p>
+
+        <h2>钉钉群机器人</h2>
+        <p>Webhook 地址。注意关键词要带 <code>Zenith</code>。</p>
+
+        <h2>Discord Webhook</h2>
+        <p>Webhook 地址。常用 DC 的走这个。</p>
+
+        <h2>QQ 机器人（私聊 / 群）</h2>
+        <p>OneBot 地址 + QQ 号 / 群号。<strong>同一台手机就够了</strong>——用 NapCat / Lagrange 做协议端，App 往它 POST。</p>
+        <blockquote><p>界面里那行「怎么在本机装」会把命令直接复制到剪贴板，不用手打。</p></blockquote>
+
+        <h2>自定义 HTTP</h2>
+        <p>你自己的接口。需要一台电脑。</p>
+
+        <h2>本地提醒</h2>
+        <p>受伤、死亡、有人靠近——<strong>不需要联网、不需要任何外部推送配置</strong>，手机自己弹。</p>
+        <ul>
+          <li>掉血 ≥ 0.5 就弹一条，8 秒内只震一次</li>
+          <li>半径可选 16 / 24 / 32 / 48 / 64 / 96 / 128 格</li>
+          <li>白名单里的人靠近不提醒</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ 子页：角色日记 ============ -->
+    <section class="page" id="page-settings-events">
+      <div class="doc">
+        <div class="tag tag--native" style="margin:10px 0 0">Compose 保留 · 日记读写有真实逻辑</div>
+        <h1>角色日记</h1>
+        <p>记录五类事件，存在 <code>files/zenith/zn-events.jsonl</code>，最多留 600 条。</p>
+
+        <table>
+          <thead><tr><th>类型</th><th>来源</th></tr></thead>
+          <tbody>
+            <tr><td>掉血</td><td>每秒比对 zn-state.json 的 health</td></tr>
+            <tr><td>死亡</td><td>health 归零 / alive 翻 false</td></tr>
+            <tr><td>被谁打</td><td>代理输出里的服务器死亡播报</td></tr>
+            <tr><td>玩家</td><td>插件扫实体缓存，有人进半径</td></tr>
+            <tr><td>上下线</td><td>online 状态翻转</td></tr>
+          </tbody>
+        </table>
+
+        <h2>为什么「被谁打」只能靠死亡播报</h2>
+        <p>MC 客户端协议只告诉你「血量变了」和「某个实体有受伤动画」，<strong>不会告诉你是谁打的</strong>。唯一可靠的凶手信息是服务器的死亡消息（<code>X was slain by Y</code>）。</p>
+
+        <blockquote><p>现在会用 <code>zn-state.json</code> 里的 name 过滤，<strong>只记你自己那条</strong>。</p></blockquote>
+
+        <h2>采样不绑在主界面</h2>
+        <p>代理运行期间 <code>ProxyService</code> 自己每 1.5 秒读一次状态，<strong>锁屏、切后台也照常记日记、弹通知</strong>。</p>
+      </div>
+    </section>
+
+    <!-- ============ 子页：外观 ============ -->
+    <section class="page" id="page-settings-appearance">
+      <div class="doc">
+        <div class="tag tag--native" style="margin:10px 0 0">Compose 保留 · 主题切换要触发重绘</div>
+        <h1>外观</h1>
+        <p>主题和动效都可以关。</p>
+
+        <h2>配色</h2>
+        <p>浅色 / 深色 / 跟随系统。Android 12+ 还能从壁纸动态取色。</p>
+
+        <h2>减少动效</h2>
+        <p>关掉之后：跳过启动动画、停掉背景光斑、页面切换改为直接显示。</p>
+        <blockquote><p>系统「设置 → 辅助功能 → 移除动画」也会一并生效。</p></blockquote>
+
+        <h2>动效清单</h2>
+        <ul>
+          <li><strong>页面切换</strong>：横向位移 + 淡入，跟随手指方向</li>
+          <li><strong>卡片入场</strong>：错峰上浮，逐个升起</li>
+          <li><strong>数值变化</strong>：血量 / 坐标 / 排队数字跳动一下</li>
+          <li><strong>进度条</strong>：补间滑动而不是直接跳</li>
+          <li><strong>状态胶囊</strong>：运行中呼吸</li>
+          <li><strong>按钮</strong>：按下回缩</li>
+          <li><strong>后台光斑</strong>：三团极淡的缓动光斑，26 秒一轮</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ 子页：BotCtl ============ -->
+    <section class="page" id="page-settings-botctl">
+      <div class="doc">
+        <div class="tag tag--native" style="margin:10px 0 0">Compose 保留 · 面板 API 已有成熟封装</div>
+        <h1>BotCtl 控制台</h1>
+        <p>代理进程内起 HTTP 服务，直连面板 API。</p>
+
+        <!-- 极简 Tab 栏：无胶囊背景，选中文字加深 + 底部指示线 -->
+        <div class="botctl-tabs" id="botctl-tabs">
+          <button class="botctl-tab" data-btab="status" aria-selected="true">状态</button>
+          <button class="botctl-tab" data-btab="whitelist">白名单</button>
+          <button class="botctl-tab" data-btab="tools">功能</button>
+          <button class="botctl-tab" data-btab="chat">喊话</button>
+          <button class="botctl-tab" data-btab="maps">地图</button>
+          <button class="botctl-tab" data-btab="settings">设置</button>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-status">
+          <div class="card">
+            <div class="stat-row" id="botctl-status"></div>
+          </div>
+          <div class="card">
+            <div class="card__title" style="margin-bottom:8px">连接状态</div>
+            <div class="switch-row">
+              <div class="switch-row__text">
+                <div class="switch-row__title">面板已连接</div>
+                <div class="switch-row__sub">http://192.168.1.10:8080 · webui_token 有效</div>
+              </div>
+              <span class="pill pill--ok">已连接</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-whitelist" hidden>
+          <p class="dim" style="margin:0 0 8px">白名单里的名字不会被清理</p>
+          <div class="chips" id="botctl-wl"></div>
+          <div class="card" style="margin-top:12px">
+            <div class="switch-row">
+              <div class="switch-row__text">
+                <div class="switch-row__title">启用白名单</div>
+                <div class="switch-row__sub">关掉则任何名字都能进来</div>
+              </div>
+              <button class="switch" aria-checked="true"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-tools" hidden>
+          <div class="card" id="botctl-tools"></div>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-chat" hidden>
+          <div class="card">
+            <div class="card__title" style="margin-bottom:8px">自动喊话</div>
+            <div class="switch-row">
+              <div class="switch-row__text">
+                <div class="switch-row__title">启用</div>
+                <div class="switch-row__sub">按间隔自动往游戏里发</div>
+              </div>
+              <button class="switch" aria-checked="true"></button>
+            </div>
+            <div class="field" style="margin-top:8px">
+              <span class="field__label">间隔（秒）</span>
+              <input class="field__input field__input--mono" value="30">
+            </div>
+            <div class="field">
+              <span class="field__label">内容</span>
+              <input class="field__input" value="服务器地址 2b2t.org">
+            </div>
+          </div>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-maps" hidden>
+          <div id="botctl-maps"></div>
+        </div>
+
+        <div class="botctl-panel" id="botctl-panel-settings" hidden>
+          <div class="card">
+            <div class="field">
+              <span class="field__label">面板地址</span>
+              <input class="field__input field__input--mono" value="http://192.168.1.10:8080">
+            </div>
+            <div class="field">
+              <span class="field__label">账号</span>
+              <input class="field__input" value="admin">
+            </div>
+            <div class="field">
+              <span class="field__label">密码</span>
+              <input class="field__input" type="password" value="********">
+            </div>
+            <button class="btn btn--block">保存并重连</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= 底部导航 ================= -->
+  <nav class="nav" id="nav">
+    <button class="nav__item" data-tab="home" aria-selected="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.2 12 3l9 7.2V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>主页</span>
+    </button>
+    <button class="nav__item" data-tab="console" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
+      <span>日志</span>
+    </button>
+    <button class="nav__item" data-tab="plugins" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M17 9h4M3 15h4M17 15h4"/><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+      <span>插件</span>
+    </button>
+    <button class="nav__item" data-tab="settings" aria-selected="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8V9a1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+      <span>设置</span>
+    </button>
+  </nav>
+
+  <!-- ================= 浮层 ================= -->
+  <div class="toast" id="toast"></div>
+
+  <div class="sheet-mask" id="sheet-mask">
+    <div class="sheet">
+      <div class="sheet__title" id="sheet-title"></div>
+      <div class="sheet__body" id="sheet-body"></div>
+      <div class="sheet__actions" id="sheet-actions"></div>
+    </div>
+  </div>
+
+</div>
+<script src="app.js"></script>
+</body>
+</html>

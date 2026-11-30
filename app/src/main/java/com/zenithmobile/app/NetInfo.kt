@@ -118,7 +118,8 @@ object NetInfo {
         null
     }
 
-    private fun pad(kind: String): String {
+    /** 中文按两个字符宽补齐，等宽字体下能对齐 */
+    fun pad(kind: String): String {
         var width = 0
         for (c in kind) width += if (c.code > 0x2E7F) 2 else 1
         return kind + " ".repeat((9 - width).coerceAtLeast(1))

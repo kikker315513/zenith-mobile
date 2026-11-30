@@ -15,7 +15,54 @@ object ConfigRepo {
     const val CONFIG = "config.json"
     const val LAUNCH = "launch_config.json"
 
-    fun dir(ctx: Context) = java.io.File(ctx.filesDir, "zenith")
+    /**
+     * 数据目录：优先用「应用专属外部目录」—— /sdcard/Android/data/<包名>/files/zenith
+     * 用户在文件管理器里能直接看到、导出 config / jar / 插件，无需 root；卸载时系统会一起清掉。
+     * 外部目录不可用时（极少）回退到私有 filesDir。
+     *
+     * 注意：JRE 不在这里（RuntimeManager.jreDir），它必须留在私有目录才能 exec。
+     */
+    @Volatile
+    private var migrated = false
+
+    fun dir(ctx: Context): java.io.File {
+        val base = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+        return java.io.File(base, "zenith").also {
+            if (!it.exists()) it.mkdirs()
+            // 迁移只做一次：dir() 被高频调用（每次刷新读 jar/config），
+            // 每做一次 FUSE stat 都是主线程卡顿来源。
+            if (!migrated) {
+                synchronized(this) {
+                    if (!migrated) {
+                        migrateFromPrivate(ctx, it)
+                        migrated = true
+                    }
+                }
+            }
+        }
+    }
+
+    /** 一次性把旧私有目录 files/zenith 的内容搬到外部目录，保留用户已有配置和插件 */
+    private fun migrateFromPrivate(ctx: Context, target: java.io.File) {
+        val old = java.io.File(ctx.filesDir, "zenith")
+        if (!old.exists() || old.absolutePath == target.absolutePath) return
+        val flag = java.io.File(target, ".migrated")
+        if (flag.exists()) return
+        runCatching {
+            old.walkTopDown().forEach { src ->
+                if (src == old) return@forEach
+                val rel = src.relativeTo(old)
+                val dst = java.io.File(target, rel.path)
+                if (src.isDirectory) dst.mkdirs()
+                else if (!dst.exists() || dst.length() < src.length()) src.copyTo(dst, overwrite = true)
+            }
+            flag.writeText("1")
+            LogBus.append("[系统] 数据已迁移到公共目录：${target.absolutePath}")
+        }
+    }
+
+    /** 供 UI 显示当前数据目录路径 */
+    fun displayPath(ctx: Context): String = dir(ctx).absolutePath
 
     fun configFile(ctx: Context) = java.io.File(dir(ctx), CONFIG)
 

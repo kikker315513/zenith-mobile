@@ -1,0 +1,1173 @@
+/* =====================================================================
+   Zenith Mobile · WebView 前端样式
+   ---------------------------------------------------------------------
+   配色令牌严格对齐 app/src/main/java/com/zenithmobile/app/ui/theme/Theme.kt
+   （Material 3 Expressive 的 LightScheme / DarkScheme）
+   深浅切换由 <html data-theme="light|dark"> 驱动；
+   生产环境由 Kotlin 侧 syncTheme(vars) 下发实际取值（见 app.js）。
+   ===================================================================== */
+
+/* ---------- 1. 令牌 ---------- */
+:root,
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --primary: #415f91;
+  --on-primary: #ffffff;
+  --primary-container: #d6e3ff;
+  --on-primary-container: #284777;
+
+  --secondary: #565f71;
+  --on-secondary: #ffffff;
+  --secondary-container: #dae2f9;
+  --on-secondary-container: #3e4759;
+
+  --tertiary: #705575;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #fad8fd;
+  --on-tertiary-container: #573e5c;
+
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #410002;
+
+  --background: #f7f9fc;
+  --on-background: #191c20;
+  --surface: #ffffff;
+  --on-surface: #191c20;
+  --surface-variant: #e0e2ec;
+  --on-surface-variant: #44474e;
+  --surface-container-low: #ffffff;
+  --outline: #74777f;
+  --outline-variant: #c4c6d0;
+
+  /* 状态胶囊（对应 HomeScreen.kt 的 pillColor / pillBg） */
+  --pill-ok-fg: #146c2e;
+  --pill-ok-bg: #d6f5de;
+  --pill-warn-fg: #7a5900;
+  --pill-warn-bg: #fff0c2;
+  --pill-err-fg: #ba1a1a;
+  --pill-err-bg: #ffdad6;
+
+  --shadow-1: 0 1px 2px rgba(25, 28, 32, 0.08);
+  --shadow-2: 0 2px 10px rgba(25, 28, 32, 0.06);
+
+  --brand: #25d0c0;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --primary: #aac7ff;
+  --on-primary: #0a2f5e;
+  --primary-container: #284777;
+  --on-primary-container: #d6e3ff;
+
+  --secondary: #bec6dc;
+  --on-secondary: #283141;
+  --secondary-container: #3e4759;
+  --on-secondary-container: #dae2f9;
+
+  --tertiary: #ddc0e1;
+  --on-tertiary: #3f2c43;
+  --tertiary-container: #573e5c;
+  --on-tertiary-container: #fad8fd;
+
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+
+  --background: #111418;
+  --on-background: #e2e2e9;
+  --surface: #1a1d22;
+  --on-surface: #e2e2e9;
+  --surface-variant: #44474e;
+  --on-surface-variant: #c3c6cf;
+  --surface-container-low: #1e222a;
+  --outline: #8d9199;
+  --outline-variant: #44474e;
+
+  --pill-ok-fg: #7fdc9a;
+  --pill-ok-bg: #16351f;
+  --pill-warn-fg: #f2c86b;
+  --pill-warn-bg: #3a2c0c;
+  --pill-err-fg: #ffb4ab;
+  --pill-err-bg: #4a1614;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 2px 12px rgba(0, 0, 0, 0.35);
+
+  --brand: #25d0c0;
+}
+
+/* ---------- 2. 基础 ---------- */
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--background);
+  color: var(--on-background);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  font-variant-ligatures: none;
+}
+
+/* ---------- 3. 外壳布局 ---------- */
+.app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--background);
+}
+
+/* 顶部标题区 */
+.topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 10px;
+  background: var(--background);
+  z-index: 2;
+}
+
+.topbar__titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar__title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--on-background);
+  line-height: 1.2;
+}
+
+.topbar__sub {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--on-surface-variant);
+}
+
+.topbar__back {
+  flex: none;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-surface);
+  cursor: pointer;
+}
+
+.topbar__back svg {
+  width: 20px;
+  height: 20px;
+}
+
+.topbar--sub .topbar__back {
+  display: flex;
+}
+
+.topbar--sub .topbar__title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* 滚动区 */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 0 14px 16px;
+  scroll-behavior: smooth;
+}
+
+.scroll--flush {
+  padding: 0 0 16px;
+}
+
+/* 底部导航 —— 高度 80px，对应 MainShell.kt 的 heightIn(min = 80.dp) */
+.nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: calc(80px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--surface-container-low);
+  border-top: 0.5px solid var(--outline-variant);
+  z-index: 3;
+}
+
+.nav__item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+
+.nav__item[aria-selected="true"] {
+  color: var(--primary);
+}
+
+.nav__item svg {
+  width: 23px;
+  height: 23px;
+}
+
+/* ---------- 4. 卡片 ---------- */
+.card {
+  background: var(--surface-container-low);
+  border-radius: 18px;
+  padding: 12px;
+  margin-bottom: 8px;
+  box-shadow: var(--shadow-1);
+  transition: background-color 0.2s ease;
+}
+
+.card--flush {
+  margin-bottom: 0;
+}
+
+.card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.card__label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  color: var(--on-surface-variant);
+}
+
+.card__title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: var(--on-surface-variant);
+}
+
+/* 圆形图标底（对应 Common.kt 的 CardIcon） */
+.icon-badge {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.icon-badge svg {
+  width: 20px;
+  height: 20px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0 8px;
+}
+
+.section-header__text {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+/* ---------- 5. 状态胶囊 ---------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 50px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pill--ok {
+  color: var(--pill-ok-fg);
+  background: var(--pill-ok-bg);
+}
+
+.pill--warn {
+  color: var(--pill-warn-fg);
+  background: var(--pill-warn-bg);
+}
+
+.pill--err {
+  color: var(--pill-err-fg);
+  background: var(--pill-err-bg);
+}
+
+.pill--accent {
+  color: var(--primary);
+  background: var(--primary-container);
+}
+
+.pill--dim {
+  color: var(--on-surface-variant);
+  background: var(--surface-variant);
+}
+
+/* ---------- 6. 进度条 ---------- */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0;
+}
+
+.bar__label {
+  flex: none;
+  width: 40px;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+.bar__track {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--surface-variant);
+  overflow: hidden;
+}
+
+.bar__fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--primary);
+  transition: width 0.45s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.bar__value {
+  flex: none;
+  width: 62px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--on-surface);
+}
+
+/* ---------- 7. 按钮 ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 12px;
+  padding: 0 16px;
+  height: 44px;
+  font-size: 15px;
+  font-family: inherit;
+  background: var(--primary);
+  color: var(--on-primary);
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.08s ease;
+}
+
+.btn:active {
+  filter: brightness(0.92);
+  transform: scale(0.985);
+}
+
+.btn--block {
+  width: 100%;
+}
+
+.btn--danger {
+  background: var(--error);
+  color: var(--on-error);
+}
+
+.btn--outline {
+  height: 36px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid var(--outline-variant);
+  border-radius: 9px;
+}
+
+.btn--text {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  background: transparent;
+  color: var(--primary);
+}
+
+.btn--ghost {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: var(--surface-variant);
+  color: var(--on-surface);
+  border-radius: 9px;
+}
+
+.btn__icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- 8. 开关 ---------- */
+.switch {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border: 0;
+  border-radius: 50px;
+  background: var(--surface-variant);
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--primary);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.switch[aria-checked="true"]::after {
+  transform: translateX(18px);
+}
+
+/* ---------- 9. 表单 ---------- */
+.field {
+  margin-bottom: 10px;
+}
+
+.field__label {
+  display: block;
+  font-size: 11.5px;
+  color: var(--on-surface-variant);
+  margin-bottom: 4px;
+}
+
+.field__input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--on-surface);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.field__input:focus {
+  border-color: var(--primary);
+}
+
+.field__input--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.switch-row__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-row__title {
+  font-size: 13.5px;
+  color: var(--on-surface);
+}
+
+.switch-row__sub {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+/* ---------- 10. 分段按钮 / Chip ---------- */
+.segmented {
+  display: flex;
+  flex: 1;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.segmented__btn {
+  flex: 1;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.segmented__btn[aria-pressed="true"] {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 0;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chip:active {
+  background: var(--surface-variant);
+}
+
+/* ---------- 11. 主页专属 ---------- */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.hero__addr {
+  flex: 1;
+  font-size: 18.5px;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: all;
+}
+
+.coord {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  user-select: all;
+}
+
+.dim {
+  font-size: 10.5px;
+  color: var(--on-surface-variant);
+}
+
+.dim--sm {
+  font-size: 9.5px;
+}
+
+.dim--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.stat-row {
+  display: flex;
+  margin-top: 6px;
+}
+
+.stat-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.stat-col__label {
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+.stat-col__value {
+  margin-top: 1px;
+  font-size: 13.5px;
+  color: var(--on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-big {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--primary);
+  transition: transform 0.3s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.queue-big--pulse {
+  animation: pop 0.34s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+.spark {
+  display: block;
+  width: 100%;
+  height: 38px;
+}
+
+.divider {
+  height: 1px;
+  margin: 9px 0 6px;
+  background: var(--outline-variant);
+}
+
+/* ---------- 12. 控制台（虚拟滚动日志） ---------- */
+.log-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-variant) 40%, transparent);
+  padding: 8px 0;
+  position: relative;
+  -webkit-overflow-scrolling: touch;
+}
+
+.log-spacer {
+  position: relative;
+  width: 100%;
+}
+
+.log-rows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+.log-line {
+  height: 16px;
+  line-height: 16px;
+  padding: 0 10px;
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--on-surface);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-line--warn { color: var(--pill-warn-fg); }
+.log-line--err { color: var(--pill-err-fg); }
+.log-line--ok { color: var(--pill-ok-fg); }
+
+.log-stats {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 2px 0;
+  font-size: 10px;
+  color: var(--on-surface-variant);
+}
+
+/* ---------- 13. 文档页（WebView 的主场） ---------- */
+.doc {
+  padding: 0 16px 24px;
+  max-width: 720px;
+}
+
+.doc h1 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 6px 0 10px;
+  color: var(--on-surface);
+}
+
+.doc h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  margin: 22px 0 8px;
+  color: var(--on-surface);
+}
+
+.doc h2::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--primary);
+}
+
+.doc h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 14px 0 5px;
+  color: var(--on-surface);
+}
+
+.doc p {
+  margin: 7px 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--on-surface-variant);
+}
+
+.doc strong {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.doc code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-variant);
+  color: var(--on-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.doc ul,
+.doc ol {
+  margin: 7px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--on-surface-variant);
+}
+
+.doc li {
+  margin: 4px 0;
+}
+
+.doc li::marker {
+  color: var(--primary);
+}
+
+.doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 12.5px;
+  table-layout: fixed;
+}
+
+.doc th,
+.doc td {
+  padding: 7px 9px;
+  text-align: left;
+  border-bottom: 1px solid var(--outline-variant);
+  color: var(--on-surface-variant);
+  word-break: break-word;
+}
+
+.doc th {
+  font-weight: 600;
+  color: var(--on-surface);
+  background: var(--surface-variant);
+}
+
+.doc blockquote {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.doc blockquote p {
+  margin: 0;
+  color: inherit;
+}
+
+.doc hr {
+  height: 1px;
+  margin: 18px 0;
+  border: 0;
+  background: var(--outline-variant);
+}
+
+/* 可点击的卡片链接 */
+.doc-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  margin: 7px 0;
+  border-radius: 12px;
+  background: var(--surface-container-low);
+  box-shadow: var(--shadow-1);
+  color: var(--on-surface);
+  font-size: 13.5px;
+  cursor: pointer;
+  border: 0;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+}
+
+.doc-link svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+.doc-link__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--on-surface-variant);
+}
+
+/* ---------- 14. 方案分层标记（预览专用） ---------- */
+.tag {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+body.show-tags .tag {
+  display: inline-flex;
+}
+
+.tag--web {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.tag--native {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
+/* ---------- 15. Toast ---------- */
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 12px);
+  max-width: 82%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--on-surface);
+  color: var(--background);
+  font-size: 12.5px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  z-index: 10;
+}
+
+.toast--show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- 16. 弹窗 ---------- */
+.sheet-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.42);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 20;
+}
+
+.sheet-mask--show {
+  display: flex;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 340px;
+  border-radius: 24px;
+  background: var(--surface-container-low);
+  padding: 22px 20px 16px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.24);
+  animation: sheet-in 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes sheet-in {
+  from { transform: scale(0.92); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.sheet__title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--on-surface);
+  margin-bottom: 8px;
+}
+
+.sheet__body {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--on-surface-variant);
+  white-space: pre-wrap;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.sheet__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* ---------- 17. 页面切换动画（对齐 AnimatedContent 横向位移） ---------- */
+.page {
+  display: none;
+}
+
+.page--active {
+  display: block;
+  animation: page-in 0.26s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateX(14%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* ---------- 18. 卡片入场：错峰上浮 ---------- */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ---------- 19. 运行中胶囊呼吸 ---------- */
+.pill--ok.breathe {
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--pill-ok-fg) 26%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--pill-ok-fg) 0%, transparent);
+  }
+}
+
+/* ---------- 20. 背景光斑：三团极淡的缓动光斑，26 秒一轮 ---------- */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.aurora i {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(42px);
+  opacity: 0.5;
+  animation: drift 26s ease-in-out infinite;
+}
+
+.aurora i:nth-child(1) {
+  width: 220px;
+  height: 220px;
+  left: -60px;
+  top: 8%;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+
+.aurora i:nth-child(2) {
+  width: 180px;
+  height: 180px;
+  right: -50px;
+  top: 34%;
+  background: color-mix(in srgb, var(--brand) 13%, transparent);
+  animation-delay: -8s;
+}
+
+.aurora i:nth-child(3) {
+  width: 200px;
+  height: 200px;
+  left: 24%;
+  bottom: -70px;
+  background: color-mix(in srgb, var(--tertiary) 12%, transparent);
+  animation-delay: -16s;
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(22px, -26px, 0) scale(1.14); }
+  66% { transform: translate3d(-18px, 18px, 0) scale(0.92); }
+}
+
+/* 滚动区内容需要盖在光斑之上 */
+.scroll,
+.topbar,
+.nav {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 21. BotCtl 极简 Tab 栏 ---------- */
+.botctl-tabs {
+  display: flex;
+  margin: 10px 0 12px;
+  border-bottom: 1px solid var(--outline-variant);
+}
+
+.botctl-tab {
+  flex: 1;
+  position: relative;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #888;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.botctl-tab[aria-selected="true"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.botctl-tab::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary);
+  transform: translateX(-50%);
+  transition: width 0.25s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.botctl-tab[aria-selected="true"]::after {
+  width: 60%;
+}
+
+.botctl-panel[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------- 22. 嵌入模式：宿主提供顶栏时隐藏页面自己的顶栏 ---------- */
+html.embed .topbar {
+  display: none;
+}
+
+html.embed .nav {
+  display: none !important;
+}

@@ -1,8 +1,9 @@
 package com.zenithmobile.app
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * 状态采样 + 本地提醒的唯一入口。
@@ -26,8 +27,7 @@ object Watcher {
     private val notifiedAt = HashMap<String, Long>()
     private const val NEAR_COOLDOWN_MS = 5 * 60 * 1000L
 
-    private var handler: Handler? = null
-    private var loop: Runnable? = null
+    private var executor: ScheduledExecutorService? = null
 
     fun ensureChannel(ctx: Context) = LocalNotify.ensureChannel(ctx)
 
@@ -107,26 +107,33 @@ object Watcher {
 
     // ---------------- 后台采样循环 ----------------
 
-    /** 代理启动时挂上，锁屏 / 切后台也继续记日记、弹通知 */
+    /**
+     * 后台采样循环：代理启动时挂上，锁屏 / 切后台也继续记日记、弹通知。
+     *
+     * ★ 这里原来用的是 Handler(Looper.getMainLooper())，每 1.5 秒在主线程跑一次 tick()。
+     *   而 tick() 里有：读 zn-state.json（文件 I/O）、Events.tick（写日记文件）、
+     *   LocalNotify（发系统通知，要 Binder 通信）。
+     *   代理一跑起来就全程占着主线程 —— 表现就是「代理在跑的时候界面总是卡的」，
+     *   点什么都慢半拍。跟 ticker 的 2.5s 刷新叠在一起更明显。
+     *
+     *   现在改成单线程后台执行器，主线程彻底解放。
+     *   用 Handler 纯粹是为了 postDelayed 的定时能力，这里换成 ScheduledExecutorService。
+     */
     fun startLoop(ctx: Context) {
         stopLoop()
         val app = ctx.applicationContext
-        val h = Handler(Looper.getMainLooper())
-        val r = object : Runnable {
-            override fun run() {
-                runCatching { tick(app) }
-                h.postDelayed(this, 1500)
-            }
+        val exec = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "zenith-watcher").apply { isDaemon = true }
         }
-        handler = h
-        loop = r
-        h.post(r)
+        exec.scheduleWithFixedDelay({
+            runCatching { tick(app) }
+        }, 0, 1_500, TimeUnit.MILLISECONDS)
+        executor = exec
     }
 
     fun stopLoop() {
-        loop?.let { handler?.removeCallbacks(it) }
-        handler = null
-        loop = null
+        executor?.shutdownNow()
+        executor = null
         AutoLogin.reset()
         synchronized(lock) {
             // 代理停了，下次启动别拿旧状态做对比
