@@ -1,0 +1,13 @@
+# 统一换行符，避免 Windows / macOS 来回改文件都变成"整篇重写"
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh text eol=lf
+gradlew text eol=lf
+
+*.png binary
+*.jpg binary
+*.jar binary
+*.pack binary
+*.jks binary

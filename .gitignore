@@ -1,0 +1,43 @@
+# ---- Gradle / 构建产物 ----
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# ---- 本机配置（含 SDK 路径与签名口令）----
+local.properties
+*.bak
+*.orig
+*.rej
+
+# ---- 签名私钥，绝对不要进仓库 ----
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# ---- 运行环境二进制：体积大，且有各自的许可，不进仓库 ----
+# 首次构建前请按 README 的「准备运行环境」放到这两个位置
+app/src/main/assets/ZenithProxy.jar
+app/src/main/assets/runtime/*.pack
+app/src/main/assets/runtime/*.tar.*
+app/src/main/assets/plugins/*.jar
+# 例外：botctl-panel 没有源码（只在 tools 里放了成品），必须随仓库一起走
+!app/src/main/assets/plugins/botctl-panel.jar
+
+# ---- IDE ----
+.idea/
+*.iml
+.DS_Store
+
+# ---- 插件编译中间产物（源码在 tools/state-plugin/src）----
+tools/state-plugin/build/
+tools/state-plugin/*.jar
+
+# ---- Kotlin 增量编译缓存 ----
+.kotlin/

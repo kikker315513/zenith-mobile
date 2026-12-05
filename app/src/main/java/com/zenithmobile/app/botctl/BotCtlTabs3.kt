@@ -1,0 +1,383 @@
+package com.zenithmobile.app.botctl
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material3.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zenithmobile.app.botctl.BotCtlApi
+import com.zenithmobile.app.ui.components.SectionHeader
+import com.zenithmobile.app.ui.components.ZenithCard
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.rememberCoroutineScope
+
+/** 喊话页（云析风格） */
+@Composable
+fun ChatTab(vm: BotCtlViewModel) {
+    val st by vm.chatState
+    var text by remember { mutableStateOf("") }
+    var interval by remember { mutableStateOf("60") }
+    var jitter by remember { mutableStateOf("0") }
+    var suffix by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ZenithCard {
+            SectionHeader(Icons.Outlined.Send, "定时喊话")
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column {
+                    Text(
+                        if (st?.optBoolean("enabled") == true) "运行中" else "已停止",
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        color = if (st?.optBoolean("enabled") == true) Color(0xFF4CAF50) else Color.Gray
+                    )
+                    Text("状态", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Column {
+                    Text("${st?.optInt("sentCount") ?: 0}", fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text("已发送", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BotBtn("开启", {
+                    vm.api { BotCtlApi.chatSet { put("enabled", true) }; vm.chatState.value = BotCtlApi.chatGet().getOrNull() }
+                }, Modifier.weight(1f))
+                BotOutlineBtn("停止", {
+                    vm.api { BotCtlApi.chatSet { put("enabled", false) }; vm.chatState.value = BotCtlApi.chatGet().getOrNull() }
+                }, Modifier.weight(1f))
+                BotOutlineBtn("立即发", {
+                    vm.api { val r = BotCtlApi.chatSend(); msg = r.getOrNull()?.optString("message") ?: "发送失败" }
+                }, Modifier.weight(1f))
+            }
+        }
+
+        ZenithCard {
+            SectionHeader(Icons.Outlined.Info, "消息内容")
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = text, onValueChange = { text = it },
+                label = { Text("一行一条，按顺序轮流发") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                shape = MaterialTheme.shapes.medium
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = interval, onValueChange = { interval = it }, label = { Text("间隔(秒)") },
+                    modifier = Modifier.weight(1f), singleLine = true, shape = MaterialTheme.shapes.medium
+                )
+                OutlinedTextField(
+                    value = jitter, onValueChange = { jitter = it }, label = { Text("抖动(秒)") },
+                    modifier = Modifier.weight(1f), singleLine = true, shape = MaterialTheme.shapes.medium
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("末尾加随机字母（防重复检测）", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Switch(checked = suffix, onCheckedChange = { suffix = it })
+            }
+            Spacer(Modifier.height(8.dp))
+            BotBtn("保存设置", {
+                vm.api {
+                    val msgs = JSONArray().apply { text.lines().filter { it.isNotBlank() }.forEach { put(it) } }
+                    BotCtlApi.chatSet {
+                        put("messages", msgs)
+                        put("intervalSec", interval.toIntOrNull() ?: 60)
+                        put("jitterSec", jitter.toIntOrNull() ?: 0)
+                        put("letterSuffix", suffix)
+                    }
+                    withContextMain { Toast.makeText(ctx, "已保存", Toast.LENGTH_SHORT).show() }
+                }
+            }, Modifier.fillMaxWidth())
+            if (msg.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+private suspend fun withContextMain(block: () -> Unit) {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { block() }
+}
+
+/** 把地图交给系统里的图片查看器 / 浏览器打开；失败用 Toast 提示，不静默。 */
+private fun pickExternally(ctx: android.content.Context, name: String, scope: kotlinx.coroutines.CoroutineScope) {
+    scope.launch {
+        // 先给个即时反馈：下载 + 唤起查看器要几百毫秒，不然像没点中
+        Toast.makeText(ctx, "正在打开…", Toast.LENGTH_SHORT).show()
+        val err = MapImages.shareOrView(ctx, BotCtlApi.mapImageUrl(name), name)
+        if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 地图页（云析风格） */
+@Composable
+fun MapTab(vm: BotCtlViewModel) {
+    var radius by remember { mutableStateOf("6") }
+    var zoom by remember { mutableStateOf<String?>(null) }
+    val files by vm.mapFiles
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ZenithCard {
+            SectionHeader(Icons.Outlined.Info, "生成地图")
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = radius, onValueChange = { radius = it },
+                label = { Text("可视区块数") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                shape = MaterialTheme.shapes.medium
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BotBtn("生成", { vm.generateMap(radius.toIntOrNull() ?: 6) {} }, Modifier.weight(1f))
+                BotOutlineBtn("刷新", vm::loadMapIndex, Modifier.weight(1f))
+                BotOutlineBtn("清空", vm::clearMaps, Modifier.weight(1f))
+            }
+        }
+
+        if (files.isEmpty()) {
+            Text(
+                "还没有地图。点「生成」会在机器人周围渲染，生成后在这里按缩略图列出。",
+                fontSize = 12.sp, lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.large)
+                    .padding(16.dp)
+            )
+        } else {
+            Text("共 ${files.size} 张", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            files.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { name ->
+                        ZenithCard(Modifier.weight(1f)) {
+                            MapThumb(
+                                url = BotCtlApi.mapImageUrl(name),
+                                modifier = Modifier.fillMaxWidth().height(64.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                name.removeSuffix(".png"),
+                                fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                            )
+                            Row(Modifier.fillMaxWidth()) {
+                                TextButton(onClick = { zoom = name }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("放大", fontSize = 10.sp)
+                                }
+                                TextButton(
+                                    onClick = { pickExternally(ctx, name, scope) },
+                                    contentPadding = PaddingValues(horizontal = 2.dp)
+                                ) {
+                                    Text("查看/分享", fontSize = 10.sp)
+                                }
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { vm.deleteMap(name) }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("删除", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+
+    zoom?.let { name ->
+        AlertDialog(
+            onDismissRequest = { zoom = null },
+            confirmButton = { TextButton(onClick = { zoom = null }) { Text("关闭") } },
+            title = { Text(name.removeSuffix(".png"), fontSize = 15.sp) },
+            text = {
+                Column {
+                    MapThumb(
+                        url = BotCtlApi.mapImageUrl(name),
+                        modifier = Modifier.fillMaxWidth().height(240.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(BotCtlApi.mapImageUrl(name), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickExternally(ctx, name, scope) }) { Text("查看/分享") }
+            }
+        )
+    }
+}
+
+/**
+ * 设置页：面板凭据优先自动从插件 config.json 读取；手动填写折叠备用。
+ * 目标服务器 & 游戏账号已在 Zenith 主界面，这里不再重复。
+ */
+@Composable
+fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
+    var host by remember { mutableStateOf(BotCtlPrefs.host) }
+    var user by remember { mutableStateOf(BotCtlPrefs.user) }
+    var pass by remember { mutableStateOf(BotCtlPrefs.pass) }
+    var showPass by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
+    var autoMsg by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+    val autoCreds = remember { BotCtlAuto.read(ctx) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 自动识别状态
+        ZenithCard {
+            SectionHeader(Icons.Outlined.Info, "面板连接")
+            Spacer(Modifier.height(12.dp))
+            if (autoCreds != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(10.dp).clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF4CAF50))
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("已自动获取插件凭据", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(10.dp))
+                CredRow("地址", autoCreds.host)
+                CredRow("用户名", autoCreds.user)
+                CredRow("密码", "••••••••（已自动读取）")
+                Spacer(Modifier.height(12.dp))
+                BotBtn(
+                    if (vm.connected.value) "重新连接" else "连接面板",
+                    { vm.autoConnect() }, Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { vm.autoConnect() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("重新读取配置", fontSize = 11.sp)
+                }
+            } else {
+                Text(
+                    "还没找到插件配置。先「启动代理」让 botctl-panel 跑一次，它会生成 config.json，之后这里会自动显示凭据。",
+                    fontSize = 12.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                BotBtn("重新读取", { vm.autoConnect() }, Modifier.fillMaxWidth())
+            }
+            if (vm.connected.value) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF4CAF50)))
+                    Spacer(Modifier.width(6.dp))
+                    Text("面板已连接", fontSize = 12.sp, color = Color(0xFF4CAF50))
+                }
+            }
+            if (autoMsg.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(autoMsg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        // 手动覆盖（折叠）
+        ZenithCard {
+            Row(
+                Modifier.fillMaxWidth().clickable { manual = !manual },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("手动指定地址", fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(if (manual) "收起" else "展开", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            }
+            if (manual) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = host, onValueChange = { host = it },
+                    label = { Text("地址 IP:端口") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = user, onValueChange = { user = it }, label = { Text("用户名") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    shape = MaterialTheme.shapes.medium
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = pass, onValueChange = { pass = it }, label = { Text("密码") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showPass = !showPass }) {
+                            Text(if (showPass) "隐藏" else "显示", fontSize = 10.sp)
+                        }
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+                BotBtn("保存并连接", {
+                    BotCtlPrefs.host = host
+                    BotCtlPrefs.user = user
+                    BotCtlPrefs.pass = pass
+                    onConnect()
+                }, Modifier.fillMaxWidth())
+            }
+        }
+
+        // 说明
+        ZenithCard {
+            SectionHeader(Icons.Outlined.Info, "说明")
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "botctl-panel 插件跑在手机本机的 Zenith 代理里，App 与它同机，所以地址恒为 localhost:8080，账号密码直接从插件的 config.json 读取，不需要你手填。\n\n" +
+                    "配置文件：\nfiles/zenith/plugins/botctl/config.json",
+                fontSize = 11.5.sp, lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun CredRow(k: String, v: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(k, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(64.dp))
+        Text(v, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    }
+}

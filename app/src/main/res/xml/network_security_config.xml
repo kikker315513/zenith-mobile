@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全配置。
+
+  ★ 为什么需要它：targetSdk 固定 28，而 Android 9（API 28）起默认禁止明文 HTTP。
+    这个 App 有几处必须走明文：
+      - BotCtl 面板（BotCtlPrefs.base() 会给 host 补 http://，默认端口 8080）
+      - 局域网 OneBot 扫描（NetInfo 扫 127.0.0.1 / 192.168.x.x 的 3000 等端口）
+      - QQ 机器人本机协议端（http://127.0.0.1:3000）
+    不放行的话，这些会被系统直接拦掉，WebView 里的 BotCtl 页会白屏。
+
+  ★ 为什么是 base-config 全开而不是逐个列网段：
+    <domain> 对 IP 地址只做「精确匹配」，不支持 192.168.0.0/16 这类网段，
+    面板装在 192.168.1.42 就必须逐个枚举，实际用不了。
+    这个 App 是局域网工具型应用（README 明说不上架应用商店），
+    目标服务器本来就是用户自己填的，所以整体放行明文。
+
+  ★ 真正的防护在网络层：桥接只放行本地 assets 源，外部 URL 一律拦截，
+    所以即使明文放开，页面也没法加载任意外站（见 WebPage.kt）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

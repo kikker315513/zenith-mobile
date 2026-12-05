@@ -1,0 +1,291 @@
+package com.zenithmobile.app
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * 全部可配置项的唯一来源。ConfigRepo 会把这里的值写进 ZenithProxy 的 config.json。
+ */
+object Prefs {
+
+    private lateinit var sp: SharedPreferences
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("zenith_mobile", Context.MODE_PRIVATE)
+        migrateLegacyLogin()
+    }
+
+    /**
+     * 老版本只有一坨 auto_login_cmds 文本框。升级后拆成「登录指令模板 + 追加指令」，
+     * 第一条当模板（顺手把示例里的"你的密码"换成占位符），剩下的进追加区。
+     */
+    private fun migrateLegacyLogin() {
+        if (sp.contains("login_cmd_tpl")) return
+        val legacy = sp.getString("auto_login_cmds", null) ?: return
+        val lines = legacy.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        if (lines.isEmpty()) return
+        val first = lines.first()
+            .replace("你的密码", "{password}")
+            .replace("你的密碼", "{password}")
+        sp.edit()
+            .putString("login_cmd_tpl", first)
+            .putString("extra_cmds", lines.drop(1).joinToString("\n"))
+            .apply()
+    }
+
+    // ---- 目标 MC 服务器 ----
+    var serverHost: String
+        get() = sp.getString("server_host", "2b2t.org") ?: "2b2t.org"
+        set(v) = sp.edit().putString("server_host", v.trim()).apply()
+
+    var serverPort: Int
+        get() = sp.getInt("server_port", 25565)
+        set(v) = sp.edit().putInt("server_port", v).apply()
+
+    // ---- 本机监听（手机 / 局域网 / VPN 都连这个端口）----
+    var bindPort: Int
+        get() = sp.getInt("bind_port", 25565)
+        set(v) = sp.edit().putInt("bind_port", v).apply()
+
+    // ---- 版本兼容 ----
+    /** 目标服务器的 MC 版本，默认 1.21.4（代理原生支持，最稳） */
+    var targetVersion: String
+        get() = sp.getString("target_version", McVersions.DEFAULT) ?: McVersions.DEFAULT
+        set(v) = sp.edit().putString("target_version", v).apply()
+
+    /** true = 让 ViaVersion 自己嗅探（1.21.4 原生时推荐） */
+    var autoProtocol: Boolean
+        get() = sp.getBoolean("auto_protocol", true)
+        set(v) = sp.edit().putBoolean("auto_protocol", v).apply()
+
+    /** autoProtocol = false 时使用的协议号 */
+    var protocolVersion: Int
+        get() = sp.getInt("protocol_version", 769)
+        set(v) = sp.edit().putInt("protocol_version", v).apply()
+
+    /** ViaVersion 是否在 2b2t 上禁用（官方默认 true） */
+    var disableViaOn2b2t: Boolean
+        get() = sp.getBoolean("disable_via_2b2t", true)
+        set(v) = sp.edit().putBoolean("disable_via_2b2t", v).apply()
+
+    // ---- 账号 ----
+    var accountType: String
+        get() = sp.getString("account_type", "device_code") ?: "device_code"
+        set(v) = sp.edit().putString("account_type", v).apply()
+
+    var username: String
+        get() = sp.getString("username", "") ?: ""
+        set(v) = sp.edit().putString("username", v.trim()).apply()
+
+    var email: String
+        get() = sp.getString("email", "") ?: ""
+        set(v) = sp.edit().putString("email", v.trim()).apply()
+
+    /**
+     * 离线账号进「混合验证服」（3c3u 这类 simultaneously 支持正版/离线的服）用。
+     *
+     * 打开后 config 里写 offlineUUID = 全零，登录时 LoginStart 发 0000...0000，
+     * 服务器据此判定为纯离线客户端 → 不发加密请求 → 直接放行。
+     * 如果客户端发的是按名字算出来的 UUID，服务器会当成「第三方认证」并踢掉：
+     *   You are not logged into your Minecraft online account.
+     *   We do not accept third-party auth server. Please use offline account instead.
+     */
+    var offlineCompat: Boolean
+        get() = sp.getBoolean("offline_compat", true)
+        set(v) = sp.edit().putBoolean("offline_compat", v).apply()
+
+    var autoConnect: Boolean
+        get() = sp.getBoolean("auto_connect", true)
+        set(v) = sp.edit().putBoolean("auto_connect", v).apply()
+
+    /**
+     * 是否允许离线客户端连进「手机上的代理服务器」。
+     *
+     * 对应 config 的 server.verifyUsers（取反）。开着时 verifyUsers=false，
+     * 代理不再要求客户端做 Mojang 校验，离线客户端能进；
+     * 关掉时 verifyUsers=true，离线客户端会报 Failed to verify username，
+     * 正版客户端令牌失效则报「登录失败：无效会话」。
+     */
+    var allowOfflineClients: Boolean
+        get() = sp.getBoolean("allow_offline_clients", true)
+        set(v) = sp.edit().putBoolean("allow_offline_clients", v).apply()
+
+    // ---- 性能 ----
+    var maxHeapMb: Int
+        get() = sp.getInt("max_heap", 512)
+        set(v) = sp.edit().putInt("max_heap", v).apply()
+
+    var keepAwake: Boolean
+        get() = sp.getBoolean("keep_awake", true)
+        set(v) = sp.edit().putBoolean("keep_awake", v).apply()
+
+    // ---- 保活（:guard 守护进程）----
+
+    /** 总开关：默认关。开了才会启用看门狗和自愈闹钟，需要用户自己授权 */
+    var guardEnabled: Boolean
+        get() = sp.getBoolean("guard_enabled", false)
+        set(v) = sp.edit().putBoolean("guard_enabled", v).apply()
+
+    /** 最近一次体检时间，界面显示「多久没体检了」 */
+    var guardCheckedAt: Long
+        get() = sp.getLong("guard_checked_at", 0L)
+        set(v) = sp.edit().putLong("guard_checked_at", v).apply()
+
+    // ---- jar 通道 ----
+    /** 例如 java.1.21.4 */
+    var releaseChannel: String
+        get() = sp.getString("release_channel", "java.1.21.4") ?: "java.1.21.4"
+        set(v) = sp.edit().putString("release_channel", v).apply()
+
+    /** 例如 3.8.2+java.1.21.4 */
+    var channelVersion: String
+        get() = sp.getString("channel_version", "3.8.2+java.1.21.4") ?: "3.8.2+java.1.21.4"
+        set(v) = sp.edit().putString("channel_version", v).apply()
+
+    // ---- 一次性提示标记 ----
+    fun getInstalledOnce(): Boolean = sp.getBoolean("flag_first_open", false)
+    fun setInstalledOnce() = sp.edit().putBoolean("flag_first_open", true).apply()
+
+    fun getBatteryAsked(): Boolean = sp.getBoolean("flag_battery_asked", false)
+    fun setBatteryAsked() = sp.edit().putBoolean("flag_battery_asked", true).apply()
+
+    // ---- Discord 机器人（ZenithProxy 原生支持）----
+    var discordEnable: Boolean
+        get() = sp.getBoolean("discord_enable", false)
+        set(v) = sp.edit().putBoolean("discord_enable", v).apply()
+
+    var discordToken: String
+        get() = sp.getString("discord_token", "") ?: ""
+        set(v) = sp.edit().putString("discord_token", v.trim()).apply()
+
+    var discordChannelId: String
+        get() = sp.getString("discord_channel_id", "") ?: ""
+        set(v) = sp.edit().putString("discord_channel_id", v.trim()).apply()
+
+    // ---- 插件系统 ----
+    var pluginsEnabled: Boolean
+        get() = sp.getBoolean("plugins_enabled", true)
+        set(v) = sp.edit().putBoolean("plugins_enabled", v).apply()
+
+    // ---- 外部通知推送 ----
+    /** ntfy | pushplus | telegram | bark | wecom | dingtalk | discord | onebot_private | onebot_group | raw */
+    var notifyKind: String
+        get() = sp.getString("notify_kind", "ntfy") ?: "ntfy"
+        set(v) = sp.edit().putString("notify_kind", v).apply()
+
+    var notifyEnabled: Boolean
+        get() = sp.getBoolean("notify_enabled", false)
+        set(v) = sp.edit().putBoolean("notify_enabled", v).apply()
+
+    /** OneBot: http://ip:3000 ；Discord: webhook 完整地址 */
+    var notifyUrl: String
+        get() = sp.getString("notify_url", "") ?: ""
+        set(v) = sp.edit().putString("notify_url", v.trim()).apply()
+
+    /** OneBot access_token（没设就留空） */
+    var notifyToken: String
+        get() = sp.getString("notify_token", "") ?: ""
+        set(v) = sp.edit().putString("notify_token", v.trim()).apply()
+
+    /** OneBot 的 QQ 号 / 群号 */
+    var notifyTarget: String
+        get() = sp.getString("notify_target", "") ?: ""
+        set(v) = sp.edit().putString("notify_target", v.trim()).apply()
+
+    var notifyLoginCode: Boolean
+        get() = sp.getBoolean("notify_login_code", true)
+        set(v) = sp.edit().putBoolean("notify_login_code", v).apply()
+
+    var notifyConnect: Boolean
+        get() = sp.getBoolean("notify_connect", true)
+        set(v) = sp.edit().putBoolean("notify_connect", v).apply()
+
+    var notifyDisconnect: Boolean
+        get() = sp.getBoolean("notify_disconnect", true)
+        set(v) = sp.edit().putBoolean("notify_disconnect", v).apply()
+
+    var notifyQueue: Boolean
+        get() = sp.getBoolean("notify_queue", false)
+        set(v) = sp.edit().putBoolean("notify_queue", v).apply()
+
+    // ---- 本地通知（手机自己弹，不走外部渠道）----
+    /** 掉血 / 死亡时弹通知 */
+    var alertDamage: Boolean
+        get() = sp.getBoolean("alert_damage", true)
+        set(v) = sp.edit().putBoolean("alert_damage", v).apply()
+
+    /** 有玩家进入附近范围时弹通知 */
+    var alertNear: Boolean
+        get() = sp.getBoolean("alert_near", true)
+        set(v) = sp.edit().putBoolean("alert_near", v).apply()
+
+    /** 玩家靠近判定半径（格） */
+    var nearRadius: Int
+        get() = sp.getInt("near_radius", 48)
+        set(v) = sp.edit().putInt("near_radius", v).apply()
+
+    /** 白名单：这些人靠近不提醒。逗号 / 换行 / 空格分隔 */
+    var nearWhitelist: String
+        get() = sp.getString("near_whitelist", "") ?: ""
+        set(v) = sp.edit().putString("near_whitelist", v).apply()
+
+    // ---- 外观 ----
+    /** system（跟随系统）| light | dark */
+    var themeMode: String
+        get() = sp.getString("theme_mode", "system") ?: "system"
+        set(v) = sp.edit().putString("theme_mode", v).apply()
+
+    /** 关掉之后：主页氛围光不跑、进场动画直接显示（省电 / 觉得晃眼时用） */
+    var reduceMotion: Boolean
+        get() = sp.getBoolean("reduce_motion", false)
+        set(v) = sp.edit().putBoolean("reduce_motion", v).apply()
+
+    // ---- 进服自动登录 / 自动指令 ----
+    /** 进服后自动把下面几条指令发到游戏里（/login 密码 这类） */
+    var autoLoginEnabled: Boolean
+        get() = sp.getBoolean("auto_login_enabled", false)
+        set(v) = sp.edit().putBoolean("auto_login_enabled", v).apply()
+
+    /** 进服后等几秒再发，留出服务器加载地形的时间 */
+    var autoLoginDelaySec: Int
+        get() = sp.getInt("auto_login_delay", 5)
+        set(v) = sp.edit().putInt("auto_login_delay", v.coerceIn(1, 120)).apply()
+
+    /** 一条一行，按顺序发；以 / 开头的当指令发 */
+    var autoLoginCmds: String
+        get() = sp.getString("auto_login_cmds", "/login 你的密码") ?: ""
+        set(v) = sp.edit().putString("auto_login_cmds", v).apply()
+
+    /**
+     * 服务器登录密码（离线服进服后 /login 用的那个）。
+     * 只存在本机，日志里会被 AutoLogin 打码。
+     */
+    var serverPassword: String
+        get() = sp.getString("server_password", "") ?: ""
+        set(v) = sp.edit().putString("server_password", v).apply()
+
+    /**
+     * 登录指令模板。支持两个占位符：
+     *  {password} → [serverPassword]，{user} → [username]
+     * 默认 /login {password}，够覆盖绝大多数离线服；改过指令的服可以自己写。
+     */
+    var loginCmdTemplate: String
+        get() = sp.getString("login_cmd_tpl", "/login {password}") ?: ""
+        set(v) = sp.edit().putString("login_cmd_tpl", v).apply()
+
+    /** 登录之后还要发的其它指令，一条一行 */
+    var extraCmds: String
+        get() = sp.getString("extra_cmds", "") ?: ""
+        set(v) = sp.edit().putString("extra_cmds", v).apply()
+
+    // ---- 日志页的发送目标 ----
+    /** true = 发到游戏（聊天 / 指令）；false = 发到代理终端 */
+    var consoleSendToServer: Boolean
+        get() = sp.getBoolean("console_send_server", false)
+        set(v) = sp.edit().putBoolean("console_send_server", v).apply()
+
+    // ---- 内置插件版本（决定要不要覆盖旧插件）----
+    var bundledPluginRev: Int
+        get() = sp.getInt("bundled_plugin_rev", 0)
+        set(v) = sp.edit().putInt("bundled_plugin_rev", v).apply()
+}

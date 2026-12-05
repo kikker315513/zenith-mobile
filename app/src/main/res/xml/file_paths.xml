@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 从面板下载的地图 PNG 暂存在 cache/maps，供系统图片查看器打开 -->
+    <cache-path name="maps" path="maps/" />
+</paths>

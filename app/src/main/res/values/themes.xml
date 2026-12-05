@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compose 接管全部 UI，XML 主题只负责窗口底色，防止冷启动白闪 -->
+    <style name="Theme.Zenith" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/light_system_bars</item>
+        <item name="android:windowBackground">@color/bg</item>
+
+        <!-- 两个 XML 页面（后台保活 / 插件面板）里用到 Material 控件与主题色，
+             Compose 那边不用这些属性，补上不会影响 Compose 渲染 -->
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_dim</item>
+        <item name="colorOnPrimaryContainer">@color/on_primary</item>
+        <item name="colorSecondary">@color/accent</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="colorSurface">@color/card</item>
+        <item name="colorSurfaceVariant">@color/card_stroke</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="colorOnSurfaceVariant">@color/text_dim</item>
+    </style>
+
+    <!-- 启动页：窗口底色固定深色，和动画画布一致 -->
+    <style name="Theme.Zenith.Splash" parent="Theme.Zenith">
+        <item name="android:windowBackground">@color/splash_bg</item>
+    </style>
+
+    <!-- 原生页面：状态栏不透明，页面从状态栏下面开始，不用再算 insets -->
+    <style name="Theme.Zenith.Page" parent="Theme.Zenith">
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+    </style>
+
+    <style name="CardTitle">
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text_dim</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+</resources>

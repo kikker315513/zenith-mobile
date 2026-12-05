@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  通知栏小图标。
+  必须是"纯白 + 透明背景"的单色 alpha 图形，系统会自己染色（vivo 上会染成白/黑）。
+
+  造型和应用图标一致：一杯向上的箭头 + 两条推进线，做成圆角方块底、形状镂空。
+  比之前的盾牌好在：方块底在状态栏 18~22dp 的尺寸下是一整块实心，边界清楚；
+  镂空的箭头在小尺寸下依然认得出是"往上飞"，而不是一个含糊的轮廓。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6.6,2.4 H17.4 A4.2,4.2 0 0 1 21.6,6.6 V17.4 A4.2,4.2 0 0 1 17.4,21.6 H6.6 A4.2,4.2 0 0 1 2.4,17.4 V6.6 A4.2,4.2 0 0 1 6.6,2.4 Z M12,5.4 L18.1,12.1 H14.2 V15.7 H9.8 V12.1 H5.9 Z M8.7,17.4 H15.3 V19.3 H8.7 Z" />
+</vector>

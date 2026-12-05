@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色（跟随系统深色 / 手动选深色时生效），取值对齐 Theme.kt 的 DarkScheme -->
+<resources>
+    <color name="bg">#111418</color>
+    <color name="splash_bg">#0B0F14</color>
+
+    <color name="card">#1A1D22</color>
+    <color name="card_stroke">#44474E</color>
+    <color name="text">#E2E2E9</color>
+    <color name="text_dim">#BEC6DC</color>
+    <color name="accent">#AAC7FF</color>
+    <color name="accent_dim">#284777</color>
+    <color name="on_primary">#0A2F5E</color>
+    <color name="ok">#4ADE80</color>
+    <color name="warn">#FBBF24</color>
+    <color name="err">#FFB4AB</color>
+    <color name="track">#44474E</color>
+
+    <color name="input_bg">#14171C</color>
+    <color name="drawer_bg">#1A1D22</color>
+    <color name="log_text">#C3CBD9</color>
+    <color name="scrim">#B3000000</color>
+</resources>
