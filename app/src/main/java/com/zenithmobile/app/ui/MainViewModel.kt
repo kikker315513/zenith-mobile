@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.zenithmobile.app.LogBus
 import com.zenithmobile.app.Alerts
 import com.zenithmobile.app.AutoLogin
 import com.zenithmobile.app.Bootstrap
@@ -487,7 +488,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             querying = false,
             serverLine = if (p != null)
                 "在线 ${p.online} / ${p.max}" + (p.latencyMs?.let { " · 延迟 $it ms" } ?: "") +
-                    (p.version?.let { " · $it" } ?: "")
+                    // version 是非空 String，不能写 ?.let —— 清洗后可能为空串，
+                    // 那样会拼出一个孤零零的 " · "。
+                    (p.version.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             else "在线 -- / -- · 服务器没响应",
             serverMotd = st.note ?: p?.motd,
             statusHint = "${Prefs.serverHost}:${Prefs.serverPort} · 每 30 秒自动更新"
@@ -658,6 +661,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun promptLoginIssue(issue: LoginIssues.Issue) {
+        // ★ 兜底：onResume 会重放 LoginIssues.last，切到离线模式后
+        //   历史残留的「拿不到档案」不该再弹出来。
+        if (!LoginIssues.shouldPrompt(issue)) return
         val (title, body) = LoginIssues.explain(issue.kind)
         if (issue.kind != LoginIssues.Kind.NEED_PREMIUM &&
             issue.kind != LoginIssues.Kind.THIRD_PARTY_AUTH) {

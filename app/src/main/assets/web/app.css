@@ -136,10 +136,16 @@ body {
 
 /* ---------- 3. 外壳布局 ---------- */
 .app {
-  position: relative;
+  /* ★ 不能用 height:100% ——Android WebView 里 html/body 的百分比高度会算成 0，
+     整条链塌陷：body=0 → .app=0 → #scroll 只剩 padding，页面看起来是纯白一片。
+     改成直接相对视口定位，完全不依赖 body 高度。 */
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
   background: var(--background);
 }
 

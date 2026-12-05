@@ -57,27 +57,38 @@ fun SubPageScaffold(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        title,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
+            // ★ 不用 M3 的 TopAppBar：它的 containerColor 走 animateColorAsState，
+            //   切主题时要渐变约 300ms，而页面背景是瞬时切换的 —— 两者不同步，
+            //   中间就出现「上黑下白」两截色（就是切换瞬间闪一下白的来源）。
+            //   这里用普通 Row 画顶栏，颜色跟着 colorScheme 立刻变，零过渡。
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .height(64.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
-                },
-                actions = { actions() },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(
+                    title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
-            )
+                actions()
+            }
         }
     ) { inner ->
         content(Modifier.padding(inner))

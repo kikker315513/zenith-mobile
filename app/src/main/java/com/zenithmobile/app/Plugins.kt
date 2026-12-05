@@ -85,33 +85,72 @@ object Plugins {
             onProgress("下载中…")
             val tmp = File(ctx.cacheDir, "plugin-${System.currentTimeMillis()}.jar")
             download(url, tmp)
-
-            if (tmp.length() < 1024) throw java.io.IOException("下载到的文件太小，可能不是 jar")
-
-            val meta = readMeta(tmp)
-                ?: run {
-                    tmp.delete()
-                    throw java.io.IOException("这不是 ZenithProxy 插件：jar 里没有 $META")
-                }
-
-            val id = meta.optString("id").orEmpty().ifEmpty { "plugin" }
-            val version = meta.optString("version").orEmpty().ifEmpty { "0" }
-            onProgress("安装 $id v$version…")
-
-            val target = File(dir(ctx), "$id-$version.jar")
-            list(ctx).filter { it.id == id && it.jar.absolutePath != target.absolutePath }
-                .forEach { it.jar.delete() }   // 同 id 老版本直接替换
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true).also { tmp.delete() }
-
-            Info(
-                jar = target,
-                id = id,
-                version = version,
-                name = meta.optString("name").orEmpty(),
-                enabled = true
-            )
+            commit(ctx, tmp, onProgress)
         }
+    }
+
+    /**
+     * 从手机本地导入已经下载好的 jar（系统文件选择器选的 URI）。
+     *
+     * ★ 为什么要单独一条路：
+     *   原来只能填 jar 直链或 GitHub 仓库，等于强迫用户联网从源头下载。
+     *   但插件经常是别人传过来的（QQ / 群文件 / 浏览器下好的），
+     *   这类文件本地就有，不该再逼人去找一个公网地址。
+     *
+     * ★ 用 content:// 而不是文件路径：
+     *   Android 10+ 分区存储下，别的 App 的文件目录（尤其 Download/QQ 的）
+     *   拿不到真实路径，只能通过 SAF 给的 URI 读流。
+     */
+    fun installFromUri(
+        ctx: Context,
+        uri: android.net.Uri,
+        onProgress: (String) -> Unit = {}
+    ): Result<Info> {
+        return runCatching {
+            onProgress("读取文件…")
+            val tmp = File(ctx.cacheDir, "plugin-import-${System.currentTimeMillis()}.jar")
+            val stream = ctx.contentResolver.openInputStream(uri)
+                ?: throw java.io.IOException("打不开这个文件，可能没给存储权限")
+            stream.use { i ->
+                tmp.outputStream().use { o -> i.copyTo(o) }
+            }
+            commit(ctx, tmp, onProgress)
+        }
+    }
+
+    /**
+     * 把缓存里的临时 jar 落到插件目录。URL 安装和本地导入共用这一步。
+     * 校验顺序：大小 → 是不是 ZenithProxy 插件（jar 里有没有元数据）→ 同 id 老版本替换。
+     */
+    private fun commit(ctx: Context, tmp: File, onProgress: (String) -> Unit): Info {
+        if (tmp.length() < 1024) {
+            tmp.delete()
+            throw java.io.IOException("文件只有 ${tmp.length()} 字节，不是有效的 jar")
+        }
+
+        val meta = readMeta(tmp)
+            ?: run {
+                tmp.delete()
+                throw java.io.IOException("这不是 ZenithProxy 插件：jar 里没有 $META")
+            }
+
+        val id = meta.optString("id").orEmpty().ifEmpty { "plugin" }
+        val version = meta.optString("version").orEmpty().ifEmpty { "0" }
+        onProgress("安装 $id v$version…")
+
+        val target = File(dir(ctx), "$id-$version.jar")
+        list(ctx).filter { it.id == id && it.jar.absolutePath != target.absolutePath }
+            .forEach { it.jar.delete() }   // 同 id 老版本直接替换
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) tmp.copyTo(target, overwrite = true).also { tmp.delete() }
+
+        return Info(
+            jar = target,
+            id = id,
+            version = version,
+            name = meta.optString("name").orEmpty(),
+            enabled = true
+        )
     }
 
     private fun resolveUrl(input: String, onProgress: (String) -> Unit): String {

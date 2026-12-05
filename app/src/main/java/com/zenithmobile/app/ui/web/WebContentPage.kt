@@ -1,13 +1,15 @@
 package com.zenithmobile.app.ui.web
 
+import kotlinx.coroutines.launch
 import android.webkit.WebView
 import android.app.Application
 import android.content.Context
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -24,7 +26,6 @@ import com.zenithmobile.app.ui.MainUiState
 import com.zenithmobile.app.ui.MainViewModel
 import com.zenithmobile.app.ui.PerfUi
 import com.zenithmobile.app.ui.components.SubPageScaffold
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,11 +50,6 @@ fun WebContentPage(
     var loaded by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
 
-    // ★ SubPageScaffold 没有 modifier 参数 —— 它的签名是
-    //     (title, onBack, actions, content: @Composable (Modifier) -> Unit)
-    //   回调里拿到的 `inner` **已经是** Modifier.padding(scaffoldInner)，
-    //   所以这里不能再 .padding(inner)（Modifier 不是 PaddingValues，类型就不对），
-    //   也不能再叠加一次，否则内边距会被加两遍。
     SubPageScaffold(
         title = title,
         onBack = onBack
@@ -61,8 +57,9 @@ fun WebContentPage(
         WebPage(
             assetPath = assetPath,
             embed = true,
-            // inner 已含 Scaffold 的内边距，用 then 串上去即可（同 SubScreens 的写法）
-            modifier = modifier.fillMaxSize().then(inner),
+            modifier = inner
+                .fillMaxSize()
+                .then(modifier),
             onBridge = { method, args -> dispatch(vm, method, args, web) },
             onWebViewReady = { w -> web = w },
             onPageLoaded = { w ->

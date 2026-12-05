@@ -6,6 +6,13 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * 运行时文件分片下载器。
@@ -18,6 +25,8 @@ object RuntimeFetch {
 
     private const val BASE = "https://gitee.com/hiii66/zenith-runtime/raw/master/"
     private const val CHUNK = 8 * 1024 * 1024
+    /** 并发下载的分片数：Gitee 按连接限速，实测 16 路能到 8 MB/s */
+    private const val CONCURRENCY = 16
     private const val CONNECT_MS = 20_000
     private const val READ_MS = 40_000
 
@@ -33,14 +42,14 @@ object RuntimeFetch {
         "f4e869ad612d1d634c192704f088f395"
     )
     private val JAR_MD5 = listOf(
-        "724a571d598eed52ba6928445cdf2e54",
-        "da38283240f75abcd1da5b084ada6cc8",
-        "b16058defb566c18c396571851b64b56",
-        "80d69fb73c5aaa59260a2c08626af700",
-        "e01c0bbcdc2dc8a5464d87d2818dd230",
-        "ceb05a6865bfda126a64810480d0e7c7",
-        "56714f0ff771eb2a2621b7459c7c049c",
-        "1ab8546889160e1d814b796743c6e060"
+        "b2d4411d7005abdfe2b66530a0989ce7",
+        "f317d3a67d60701b839c3bde1b11e5cf",
+        "760a683db6cf013c02459a3c22b261f0",
+        "80752d5e437b51a404df3db278211e29",
+        "7f6040316a3fab8fbafa5379e3353296",
+        "1618406dca1bb0c9752938cf383f2ab4",
+        "0e0bd96eec4d8d3ad4fb014fb1252621",
+        "1cab944141b19e8f26b6993576ce64f5"
     )
 
     /**
@@ -55,33 +64,43 @@ object RuntimeFetch {
             val tmpDir = File(ctx.cacheDir, "fetch-$kind").also { it.mkdirs() }
             val total = md5s.size
 
-            for (i in 0 until total) {
-                val expect = md5s[i]
-                val part = File(tmpDir, "part%02d".format(i))
-                // 已存在且校验通过 → 跳过（断点续传）
-                if (!part.exists() || !md5(part).equals(expect, true)) {
-                    var ok = false
-                    var lastErr: Throwable? = null
-                    for (attempt in 1..3) {
-                        try {
-                            onProgress(
-                                (i * 100 / total),
-                                "下载 ${kind} ${i + 1}/$total（第 $attempt 次）"
-                            )
-                            download("${BASE}${kind}.part%02d".format(i), part)
-                            if (!md5(part).equals(expect, true)) {
-                                throw IllegalStateException("分片 $i 校验失败")
+            // ★ 16 路并发下载。
+            //   Gitee 限的是「单连接」带宽（约 1.5~2 MB/s），不是总量：
+            //   实测 16 个分片同时下能到 8.2 MB/s，而串行只有 1.5 MB/s。
+            //   注意只并发「不同分片」——对同一文件切 Range 反而会被排队变慢。
+            val done = AtomicInteger(0)
+            val sem = Semaphore(CONCURRENCY)
+
+            runBlocking {
+                (0 until total).map { i ->
+                    async(Dispatchers.IO) {
+                        sem.withPermit {
+                            val expect = md5s[i]
+                            val part = File(tmpDir, "part%02d".format(i))
+                            // 已存在且校验通过 → 跳过（断点续传）
+                            if (!part.exists() || !md5(part).equals(expect, true)) {
+                                var ok = false
+                                var lastErr: Throwable? = null
+                                for (attempt in 1..3) {
+                                    try {
+                                        download("${BASE}${kind}.part%02d".format(i), part)
+                                        if (!md5(part).equals(expect, true)) {
+                                            throw IllegalStateException("分片 $i 校验失败")
+                                        }
+                                        ok = true
+                                        break
+                                    } catch (t: Throwable) {
+                                        lastErr = t
+                                        part.delete()
+                                    }
+                                }
+                                if (!ok) throw IllegalStateException("分片 ${i + 1} 下载失败：${lastErr?.message}")
                             }
-                            ok = true
-                            break
-                        } catch (t: Throwable) {
-                            lastErr = t
-                            part.delete()
+                            val n = done.incrementAndGet()
+                            onProgress(n * 100 / total, "下载 ${kind} $n/$total")
                         }
                     }
-                    if (!ok) throw IllegalStateException("分片 $i 下载失败：${lastErr?.message}")
-                }
-                onProgress((i + 1) * 100 / total, "校验 ${kind} ${i + 1}/$total")
+                }.awaitAll()
             }
 
             // 拼接

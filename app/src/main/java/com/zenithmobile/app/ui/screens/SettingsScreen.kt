@@ -53,6 +53,10 @@ import com.zenithmobile.app.ui.components.SwitchRow
 import com.zenithmobile.app.ui.components.ZenithCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 
 /**
  * 设置页。★ save() 的 18 项 Prefs 写入 + AutoLogin.reset + ConfigRepo.apply 不能丢。
@@ -167,7 +171,12 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         Prefs.autoProtocol = autoProto
         Prefs.protocolVersion = proto ?: McVersions.protocolOf(version) ?: 769
         Prefs.disableViaOn2b2t = disableOn2b2t
-        Prefs.accountType = ACCOUNT_TYPES[accountIdx].first
+        val newAccountType = ACCOUNT_TYPES[accountIdx].first
+        val accountTypeChanged = newAccountType != Prefs.accountType
+        Prefs.accountType = newAccountType
+        // 账号类型换过 → 上一个模式留下的报错提示不该再冒出来
+        // （正版模式积累的「拿不到档案」切到离线后会被静默，但状态还在内存里）
+        if (accountTypeChanged) com.zenithmobile.app.LoginIssues.clear()
         Prefs.offlineCompat = offlineCompat
         Prefs.username = username.trim()
         Prefs.serverPassword = password
@@ -261,13 +270,13 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Field("监听端口", bindPort, { bindPort = it }, number = true)
             Spacer(Modifier.height(8.dp))
-            Text(
-                renderNetHint(), fontFamily = FontFamily.Monospace, fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), MaterialTheme.shapes.medium)
-                    .padding(10.dp)
+            // ★ 原来是一整块 Monospace 文本，靠空格对齐、也没法单独复制某一行。
+            //   现在拆成一行一个组件：对齐靠布局不靠空格，每行都能长按复制。
+            NetHintPanel(
+                bindPort = bindPort,
+                loading = netLoading,
+                rows = netRows,
+                activeIface = activeIface
             )
             Spacer(Modifier.height(8.dp))
             Dim("同一 WiFi 下的电脑 / 平板，或者连了同一个 VPN（ZeroTier、Tailscale、热点）的设备，都能用这台手机的内网地址加端口连进来，不用再改别的设置。")
@@ -456,31 +465,24 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Field("JVM 最大堆 (MB，建议 384~768)", heap, { heap = it }, number = true)
             SwitchRow("运行时持有唤醒锁", keepAwake, { keepAwake = it })
             Spacer(Modifier.height(6.dp))
-            Dim("构建通道（换 MC 大版本时用）")
-            FlowRow(
-                modifier = Modifier.padding(top = 4.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
-            ) {
-                McVersions.CHANNELS.forEachIndexed { i, ch ->
-                    FilterChip(
-                        selected = channelIdx == i,
-                        onClick = { channelIdx = i },
-                        label = { Text(ch, fontSize = 12.sp, maxLines = 1) }
-                    )
-                }
+            // ★ 只保留中文版。原来这里可以从 GitHub 下官方英文 jar，
+            //   现在统一走 Gitee 上的中文分片，不再提供英文版下载入口。
+            OutlinedButton(onClick = {
+                vm.toast("正在重新下载中文版…")
+                Thread {
+                    val ok = Bootstrap.restoreBundledJar(ctx)
+                    (ctx as? android.app.Activity)?.runOnUiThread {
+                        if (ok) {
+                            Prefs.releaseChannel = "java.1.21.4"
+                            Prefs.channelVersion = "3.8.2+java.1.21.4+zh"
+                            ConfigRepo.writeLaunchConfig(ctx)
+                            vm.toast("中文版 jar 已就绪")
+                        } else vm.toast("下载失败，检查网络")
+                    }
+                }.start()
+            }, modifier = Modifier.fillMaxWidth().height(46.dp)) {
+                Text("重新下载中文版 jar", fontSize = 13.sp)
             }
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(onClick = { downloadChannel(vm, McVersions.CHANNELS[channelIdx]) }, modifier = Modifier.fillMaxWidth().height(46.dp)) {
-                Text("下载该通道最新 jar", fontSize = 13.sp)
-            }
-            TextButton(onClick = {
-                if (Bootstrap.restoreBundledJar(ctx)) {
-                    Prefs.releaseChannel = "java.1.21.4"
-                    Prefs.channelVersion = "3.8.2+java.1.21.4"
-                    ConfigRepo.writeLaunchConfig(ctx)
-                    vm.toast("已恢复内置 1.21.4 jar")
-                } else vm.toast("恢复失败")
-            }, modifier = Modifier.fillMaxWidth()) { Text("恢复内置 1.21.4 jar", fontSize = 12.sp) }
         }
 
         // ---- 更多 ----
@@ -533,19 +535,136 @@ private val ACCOUNT_TYPES = listOf(
     "offline" to "离线 / 盗版服账号"
 )
 
-private fun downloadChannel(vm: MainViewModel, channel: String) {
-    vm.toast("查询 $channel 最新构建…")
-    Thread {
-        val rel = com.zenithmobile.app.JarUpdater.latestForChannel(channel)
-        if (rel == null) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post { vm.toast("没找到 $channel 的发布（可能已下线）") }
-            return@Thread
+
+// ====================================================================
+// 「服务器 / 版本」里的连接地址面板
+// ====================================================================
+
+/**
+ * 连接地址面板。
+ *
+ * ★ 相比原来那整块 Monospace 文本的两处改动：
+ *   1. 不再靠 `pad()` 补空格对齐（WiFi 后面跟着一长串空白），
+ *      改成固定宽度的左列 + Row 布局，视觉整齐且没有空档；
+ *   2. 每一行都能**长按复制**自己那条地址 —— 以前只有主页那个
+ *      「复制地址」按钮能复制，而它复制的是局域网地址，
+ *      想复制「手机自己玩」的 localhost 没地方点。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NetHintPanel(
+    bindPort: String,
+    loading: Boolean,
+    rows: List<NetInfo.Iface>,
+    activeIface: String?
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val p = bindPort.toIntOrNull() ?: Prefs.bindPort
+    val cs = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.medium
+    val usable = rows.filter { it.kind != "移动数据" && !it.ip.startsWith("169.254.") }
+
+    fun copyAddr(addr: String) {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("zenith", addr))
+        android.widget.Toast.makeText(ctx, "已复制 $addr", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(cs.surfaceVariant.copy(alpha = 0.4f), shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        if (loading) {
+            Text(
+                "正在检测网卡…",
+                fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                color = cs.onSurfaceVariant
+            )
+            return@Column
         }
-        val r = com.zenithmobile.app.JarUpdater.download(
-            com.zenithmobile.app.App.instance, rel
-        ) { _ -> }
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            vm.toast(r.fold({ "已切换到 ${rel.tag}" }, { "下载失败：${it.message}" }))
+
+        // ---- 行 1：手机自己玩（长按复制 localhost:端口）----
+        AddrLine(
+            label = "手机自己玩",
+            value = "localhost:$p",
+            active = false,
+            shape = shape,
+            onLongPress = { copyAddr("localhost:$p") }
+        )
+
+        Spacer(Modifier.height(4.dp))
+
+        if (usable.isEmpty()) {
+            AddrLine(
+                label = "其它设备",
+                value = "只检测到移动数据，连不上",
+                active = false,
+                shape = shape,
+                onLongPress = null
+            )
+        } else {
+            Text(
+                "其它设备按连接方式选一行：",
+                fontSize = 11.sp,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+            usable.forEach { i ->
+                AddrLine(
+                    label = i.kind,
+                    value = "${i.ip}:$p",
+                    active = activeIface != null && i.name == activeIface,
+                    shape = shape,
+                    onLongPress = { copyAddr("${i.ip}:$p") }
+                )
+            }
         }
-    }.start()
+    }
+}
+
+/** 一行「类型 + 地址」，长按复制 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AddrLine(
+    label: String,
+    value: String,
+    active: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    onLongPress: (() -> Unit)?
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .then(
+                if (onLongPress != null) {
+                    Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress)
+                } else Modifier
+            )
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // ★ 不给固定宽度：固定 64dp 时「WiFi」这种短标签右边会空一大块。
+        //   这里让标签自己贴合内容，只和地址之间留 8dp。
+        Text(
+            label,
+            fontSize = 11.sp,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp)
+        )
+        Text(
+            value,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = cs.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        if (active) {
+            Text("← 局域网连接", fontSize = 10.sp, color = cs.primary)
+        }
+    }
 }

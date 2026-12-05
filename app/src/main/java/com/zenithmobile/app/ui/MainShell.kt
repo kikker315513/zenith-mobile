@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -45,6 +46,14 @@ import com.zenithmobile.app.ui.screens.PluginsScreen
 import com.zenithmobile.app.ui.screens.PublicScreen
 import com.zenithmobile.app.ui.screens.SettingsScreen
 import com.zenithmobile.app.ui.web.WebContentPage
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBar
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.animation.core.animateFloatAsState
 
 /**
  * 主壳子：单 Activity + 4 Tab —— 完全照云析 MainScreen 架构。
@@ -74,16 +83,6 @@ fun MainShell(
     //
     //   用 rememberSaveable：旋转屏幕后要回到原来的 Tab。
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.Home) }
-    var contentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
-
-    // 页面内容延后一帧切换：让导航栏的选中动画先跑起来
-    androidx.compose.runtime.LaunchedEffect(selectedTab) {
-        if (contentTab != selectedTab) {
-            // 下一帧再切内容。16ms 足够让导航栏把选中态画出来。
-            kotlinx.coroutines.delay(16)
-            contentTab = selectedTab
-        }
-    }
 
     // 主页可见性控制：非主页或切换动画期间，ticker 不写 ui → 零重组干扰，切换恒定流畅
     androidx.compose.runtime.LaunchedEffect(selectedTab, subRoute) {
@@ -97,6 +96,8 @@ fun MainShell(
     // 云析：motionScheme 是 @Composable 属性，先取好再捕获进 transition lambda
     val motionScheme = MaterialTheme.motionScheme
     val tabSlideSpec: FiniteAnimationSpec<IntOffset> = motionScheme.defaultSpatialSpec()
+    // 同一个空间弹簧，但作用在 Float（位移倍数）上
+    val tabShiftSpec: FiniteAnimationSpec<Float> = motionScheme.defaultSpatialSpec()
     val tabFadeSpec: FiniteAnimationSpec<Float> = motionScheme.defaultEffectsSpec()
     // 系统返回键：子页优先退出
     BackHandler(enabled = subRoute != null) { subRoute = null }
@@ -160,33 +161,68 @@ fun MainShell(
         }
     ) { inner ->
         Box(Modifier.fillMaxSize().padding(inner)) {
-            // ---- 主 Tab 内容：AnimatedContent，方向按 Tab 顺序 ----
-            AnimatedContent(
-                targetState = contentTab,
-                transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    // ★ SizeTransform(clip = false)：不要做尺寸动画。
-                    //   AnimatedContent 默认会在过渡期间同时测量新旧两个内容的尺寸
-                    //   并做插值 —— 切到设置页（20 个表单字段 + FlowRow）时，
-                    //   这一轮额外测量/布局的开销能顶掉整个动画。
-                    //   页面本来就是满屏的，尺寸本来就不变，动画它纯属浪费。
-                    val slide = if (forward) {
-                        (fadeIn(tabFadeSpec) + slideInHorizontally(tabSlideSpec) { it / 4 })
-                            .togetherWith(fadeOut(tabFadeSpec) + slideOutHorizontally(tabSlideSpec) { -it / 4 })
-                    } else {
-                        (fadeIn(tabFadeSpec) + slideInHorizontally(tabSlideSpec) { -it / 4 })
-                            .togetherWith(fadeOut(tabFadeSpec) + slideOutHorizontally(tabSlideSpec) { it / 4 })
+            // ---- 主 Tab 内容：常驻组合，只切换可见性 ----
+            //
+            // ★ 为什么不用 AnimatedContent：
+            //   AnimatedContent 在过渡结束后会把旧页面的组合树 dispose 掉。
+            //   于是「切走 → 等几秒 → 切回来」必须从零重建整个页面
+            //   （设置页 20 个表单字段，重建一次就是一次可见的卡顿）。
+            //   Fragment/ViewPager 之所以顺滑，就是因为页面常驻内存。
+            //
+            //   这里改成：访问过的 Tab 全部保留在组合树里，
+            //   切换只改 graphicsLayer 的 alpha 和 translationX —— 零组合开销。
+            // ★ 4 个 Tab 全部「开局就组合好并常驻」—— 等价于 ViewPager 的
+            //   offscreenPageLimit = 全部。之后任何一次切换都只是改 alpha /
+            //   translationX，不会再有「第一次进某个 Tab 要现场组合」的卡顿。
+            //   代价：冷启动时一次性组合 4 个页面（本来也躲不掉，只是提前了）。
+            // ★ 必须自己铺底色：页面平移时两侧会露出父容器的缝，
+            //   不铺的话透到 Activity 的 window background（还是旧主题的颜色），
+            //   切换瞬间就是一半新色、一半旧色的「半黑半白」。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val visible = tab == selectedTab
+                    // ★ 云析 / ViewPager 同款：4 个 Tab 按顺序排在一条横轨上，
+                    //   当前页在 0，左边的页整体停在 -1 屏，右边的页停在 +1 屏。
+                    //   切换 = 整条轨道平移一格，只看得到位移，不存在两页叠在一起。
+                    //
+                    //   之前那版用 alpha 交叉淡入 + 1/4 位移，两页同时半透明地
+                    //   叠在屏幕上，看着就是「分裂」；这里彻底去掉透明度混合。
+                    val targetShift = when {
+                        visible -> 0f
+                        tab.ordinal < selectedTab.ordinal -> -1f
+                        else -> 1f
                     }
-                    slide.using(SizeTransform(clip = false))
-                },
-                label = "mainTab"
-            ) { tab ->
-                saveableStateHolder.SaveableStateProvider(tab) {
-                    when (tab) {
-                        MainTab.Home -> HomeScreen(vm, onNavigate = { goRoute(it) })
-                        MainTab.Console -> ConsoleScreen(vm)
-                        MainTab.Plugins -> PluginsScreen(vm, onOpenBotCtl = { subRoute = "botctl" })
-                        MainTab.Settings -> SettingsScreen(vm, onOpenSub = { goRoute(it) })
+                    val shift by animateFloatAsState(
+                        targetShift,
+                        tabShiftSpec,
+                        label = "tabShift${tab.name}"
+                    )
+
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(if (visible) 1f else 0f)
+                            .background(MaterialTheme.colorScheme.background)
+                            .graphicsLayer {
+                                // 整屏位移，不做淡入淡出
+                                translationX = shift * size.width
+                            }
+                            // 不可见的页面必须拦掉触摸，否则会误触到下面那层
+                            .then(if (visible) Modifier else Modifier.consumeAllTouches())
+                    ) {
+                        saveableStateHolder.SaveableStateProvider(tab) {
+                            when (tab) {
+                                MainTab.Home -> HomeScreen(vm, onNavigate = { goRoute(it) })
+                                MainTab.Console -> ConsoleScreen(vm)
+                                MainTab.Plugins -> PluginsScreen(vm, onOpenBotCtl = { subRoute = "botctl" })
+                                MainTab.Settings -> SettingsScreen(vm, onOpenSub = { goRoute(it) })
+                            }
+                        }
                     }
                 }
             }
@@ -240,7 +276,10 @@ private fun SubScreen(route: String, vm: MainViewModel, onBack: () -> Unit) {
     when (route) {
         "about" -> WebContentPage(
             title = "关于 / 使用说明",
-            assetPath = "index.html#/settings/about",
+            // ★ 必须带 web/ 前缀：静态文件在 assets/web/ 下，
+            //   而 AssetsPathHandler 映射的是 assets 根目录。
+            //   写成 "index.html" 会请求 /assets/index.html → 404 → WebView 报 ERR_INVALID_RESPONSE。
+            assetPath = "web/index.html#/settings/about",
             vm = vm,
             onBack = onBack
         )
@@ -267,33 +306,36 @@ private fun SubScreen(route: String, vm: MainViewModel, onBack: () -> Unit) {
  */
 @Composable
 private fun MainBottomBar(currentTab: MainTab, onTabSelected: (MainTab) -> Unit) {
-    val barColor = ShortNavigationBarDefaults.containerColor
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 80.dp)
-            .background(barColor),
-        contentAlignment = Alignment.Center
+    // ★ 换回稳定的 NavigationBar（原来是 M3 Expressive 的 ShortNavigationBar，alpha18）。
+    //   ShortNavigationBarItem 的选中动画走 LookaheadScope + 图标形变 + 弹簧指示器，
+    //   4 个 item 各跑一套，在低端机/切页时明显掉帧；标准 NavigationBar 的
+    //   指示器动画是简单淡入淡出+缩放，开销小一个量级。
+    //   视觉上高度仍保持 80dp，与原来一致。
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        modifier = Modifier.heightIn(min = 80.dp)
     ) {
-        ShortNavigationBar(containerColor = barColor) {
-            MainTab.entries.forEach { tab ->
-                val selected = currentTab == tab
-                // ★ 提前算好：selectedIcon / unselectedIcon 都是稳定的 ImageVector，
-                //   没变化的 item 参数相同 → Compose 直接跳过重组。
-                //   原来写在 icon lambda 里，currentTab 一变，4 个 item 全被拖下水。
-                val iconVec = if (selected) tab.selectedIcon else tab.unselectedIcon
-                ShortNavigationBarItem(
-                    selected = selected,
-                    onClick = { onTabSelected(tab) },
-                    icon = {
-                        Icon(
-                            imageVector = iconVec,
-                            contentDescription = tab.label
-                        )
-                    },
-                    label = { Text(tab.label) }
-                )
-            }
+        MainTab.entries.forEach { tab ->
+            val selected = currentTab == tab
+            val iconVec = if (selected) tab.selectedIcon else tab.unselectedIcon
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onTabSelected(tab) },
+                icon = { Icon(imageVector = iconVec, contentDescription = tab.label) },
+                label = { Text(tab.label) },
+                alwaysShowLabel = true
+            )
+        }
+    }
+}
+
+/** 拦截所有触摸事件，让不可见的常驻页面不接收输入 */
+private fun Modifier.consumeAllTouches(): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            event.changes.forEach { it.consume() }
         }
     }
 }

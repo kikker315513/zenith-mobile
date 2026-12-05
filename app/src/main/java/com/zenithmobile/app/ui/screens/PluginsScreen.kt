@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +48,8 @@ import com.zenithmobile.app.ui.MainViewModel
 import com.zenithmobile.app.ui.components.CardTitle
 import com.zenithmobile.app.ui.components.Dim
 import com.zenithmobile.app.ui.components.ZenithCard
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 /**
  * 插件 Tab。逻辑与原 PluginsFragment 一致：
@@ -65,11 +68,59 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
 
     val scope = rememberCoroutineScope()
 
+    // ★ 局部函数只能引用「前面已声明」的，所以 load 必须先于 afterInstalled 出现。
     suspend fun load() {
         loading = true
         list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Plugins.list(ctx) }
         botctlInstalled = BotCtlPlugin.isInstalled(ctx)
         loading = false
+    }
+
+    /** 安装成功后统一的收尾：提示 + 可选重启 + 刷新列表 */
+    fun afterInstalled(installed: Plugins.Info) {
+        vm.dialog = com.zenithmobile.app.ui.UiDialog(
+            title = "装好了",
+            body = "${installed.name.ifEmpty { installed.id }} v${installed.version}\n\n重启代理后生效。现在重启吗？",
+            positive = "重启" to {
+                if (ProxyRunner.isAlive) {
+                    ProxyRunner.stop()
+                    android.os.Handler(android.os.Looper.getMainLooper())
+                        .postDelayed({ ProxyService.start(ctx) }, 2500)
+                } else vm.toast("代理没在跑，下次启动就会加载")
+            },
+            negative = "稍后" to null
+        )
+        scope.launch { load() }
+    }
+
+    fun afterFailed(e: Throwable) {
+        vm.dialog = com.zenithmobile.app.ui.UiDialog(
+            title = "安装失败",
+            body = e.message ?: "未知错误",
+            positive = "知道了" to null
+        )
+    }
+
+    // ★ 从手机本地导入 jar。
+    //
+    //   用 GetContent 而不是 OpenDocument：
+    //   OpenDocument（SAF）会强制打开系统自带的「打开文档」界面，
+    //   用户只能在那一个界面里翻，用不了 MT 管理器 / 第三方文件管理器。
+    //   GetContent 走的是 ACTION_GET_CONTENT，系统会先弹「用哪个应用打开」，
+    //   里面的「选择」就是 MT 管理器注册的入口 —— 和平时装插件的手感一致。
+    //
+    //   两者都返回 content:// ，读一次流就够，不需要持久化授权。
+    val pickJar = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        vm.toast("正在导入…")
+        Thread {
+            val r = Plugins.installFromUri(ctx, uri)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                r.onSuccess { afterInstalled(it) }.onFailure { afterFailed(it) }
+            }
+        }.start()
     }
 
     LaunchedEffect(Unit) { load() }
@@ -130,6 +181,16 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             CardTitle("已装的插件", Modifier.weight(1f))
             Text(if (loading) "读取中…" else "${list.size} 个", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
+            // ★ 刷新入口：插件目录可能被别的途径改过（拷进来、代理生成），
+            //   放标题行随手能点。底部原来的「刷新列表」按钮已经合并到这里。
+            TextButton(
+                onClick = { scope.launch { load() } },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(30.dp)
+            ) {
+                Text("刷新", fontSize = 12.sp)
+            }
         }
 
         if (!loading && list.isEmpty()) {
@@ -155,11 +216,13 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
                 shape = RoundedCornerShape(12.dp)
             ) { Text("装插件") }
             Spacer(Modifier.width(8.dp))
+            // ★ 本地导入：手机上已经下好的 jar（群里下的、浏览器下的）
+            //   不用再去找一个公网直链，选文件就行。
             OutlinedButton(
-                onClick = { scope.launch { load() } },
+                onClick = { pickJar.launch("*/*") },
                 modifier = Modifier.weight(1f).height(44.dp),
                 shape = RoundedCornerShape(12.dp)
-            ) { Text("刷新列表") }
+            ) { Text("导入 jar") }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -222,7 +285,7 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
             title = { Text("安装插件", fontWeight = FontWeight.SemiBold) },
             text = {
                 Column {
-                    Text("支持 jar 直链，或 GitHub 仓库（自动取最新 release 里的 jar）", fontSize = 13.sp)
+                    Text("支持 jar 直链，或 GitHub 仓库（自动取最新 release 里的 jar）。\n本地已有 jar？关掉这个对话框，点下面的「导入 jar」。", fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = input, onValueChange = { input = it },
@@ -249,27 +312,7 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
                             android.os.Handler(android.os.Looper.getMainLooper()).post {
                                 progress = null
                                 showInstall = false
-                                r.onSuccess { installed ->
-                                    vm.dialog = com.zenithmobile.app.ui.UiDialog(
-                                        title = "装好了",
-                                        body = "${installed.name.ifEmpty { installed.id }} v${installed.version}\n\n重启代理后生效。现在重启吗？",
-                                        positive = "重启" to {
-                                            if (ProxyRunner.isAlive) {
-                                                ProxyRunner.stop()
-                                                android.os.Handler(android.os.Looper.getMainLooper())
-                                                    .postDelayed({ ProxyService.start(ctx) }, 2500)
-                                            } else vm.toast("代理没在跑，下次启动就会加载")
-                                        },
-                                        negative = "稍后" to null
-                                    )
-                                    scope.launch { load() }
-                                }.onFailure { e ->
-                                    vm.dialog = com.zenithmobile.app.ui.UiDialog(
-                                        title = "安装失败",
-                                        body = e.message ?: "未知错误",
-                                        positive = "知道了" to null
-                                    )
-                                }
+                                r.onSuccess { afterInstalled(it) }.onFailure { afterFailed(it) }
                             }
                         }.start()
                     }

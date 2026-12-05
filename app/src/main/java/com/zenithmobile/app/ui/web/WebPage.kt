@@ -2,13 +2,15 @@ package com.zenithmobile.app.ui.web
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -81,6 +83,10 @@ fun WebPage(
                     ) = WebAssetServer.handle(request)
 
                     override fun onPageFinished(v: WebView, url: String) {
+                        // ★ 诊断：把「JS 有没有跑完 + 有没有报错」读回来
+                        v.evaluateJavascript(
+                            "(function(){try{var p=document.querySelector(\".page--active\");var d=p?p.querySelector(\".doc\"):null;var h=document.querySelector(\".doc h1\");var sc=document.getElementById(\"scroll\");function r(el){if(!el)return null;var b=el.getBoundingClientRect();return [Math.round(b.width),Math.round(b.height),Math.round(b.top)];}var de=document.documentElement, cs=getComputedStyle(de);return JSON.stringify({iw:innerWidth,ih:innerHeight,dpr:devicePixelRatio,active:p?p.id:null,pageRect:r(p),docRect:r(d),scrollRect:r(sc),bodyH:document.body.scrollHeight,h1:h?h.textContent.slice(0,18):null,h1Rect:r(h),h1Color:h?getComputedStyle(h).color:null,pageDisplay:p?getComputedStyle(p).display:null,docOpacity:d?getComputedStyle(d).opacity:null,docVis:d?getComputedStyle(d).visibility:null,bg:cs.getPropertyValue(\"--background\").trim(),fg:cs.getPropertyValue(\"--on-background\").trim(),rootBg:getComputedStyle(document.body).backgroundColor,cls:de.className})}catch(e){return \"probe fail: \"+e}})()"
+                        ) { r -> android.util.Log.w("ZenithWeb", "probe=$r") }
                         // 嵌入模式：宿主已提供顶栏和返回，页面自己的顶栏要藏掉，
                         // 否则会出现双标题栏。必须在页面加载完后注入。
                         if (embed) {
@@ -92,6 +98,18 @@ fun WebPage(
                         // 页面就绪：此时 JS 上下文才存在，
                         // 主题下发、状态推送都要放在这一步之后
                         onPageLoaded(v)
+                    }
+                }
+
+                // ★ 诊断：把页面控制台输出转到 logcat（tag ZenithWeb）。
+                //   没有 WebChromeClient 时 JS 报错是静默的 —— 页面会直接白屏。
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                        android.util.Log.w(
+                            "ZenithWeb",
+                            "${m.message()} @ ${m.sourceId()}:${m.lineNumber()}"
+                        )
+                        return true
                     }
                 }
 
