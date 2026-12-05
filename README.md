@@ -375,6 +375,19 @@ QQ 那条以前写"必须电脑"，现在**同一台手机就够了**。原因�
 插件目录在这台手机上：`/data/data/com.zenithmobile.app/files/zenith/plugins`（界面上也显示）。  
 装完 / 开关后要**重启代理**才加载。
 
+#### 自己写插件
+
+- [`docs/plugin-guide.md`](docs/plugin-guide.md) —— 从零到发布的完整教程：manifest 字段、
+  `ZenithProxyPlugin#onLoad`、线程与生命周期、读代理内存、和 App 交换数据、给插件做原生面板、
+  GitHub Release 怎么发才装得上。
+- [`docs/panel-spec-v1.md`](docs/panel-spec-v1.md) —— 原生面板规范（Panel Spec v1）的字段与读写协议。
+- [`docs/examples/hello-plugin/`](docs/examples/hello-plugin/) —— 能编译、能装、能出面板的最小示例，
+  `build.sh`（或 `build.bat`）一条命令出 jar。
+
+> 插件机制、manifest、文件通道（指南第 1–6 节）在所有构建上通用。面板入口（第 7 节）
+> 实现在 1.3.x 的保活构建里；当前 `main` 的 Compose 版插件页还没有通用面板，
+> 只有 botctl 的专属页面。
+
 ---
 
 ## 版本兼容（重点）

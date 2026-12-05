@@ -1,0 +1,39 @@
+{
+  "entrypoint": "example.hello.HelloPlugin",
+  "id": "hello-zenith",
+  "version": "1.0.0",
+  "description": "示例插件：一个开关 + 一个数字，定期写 hello.json",
+  "url": "https://github.com/kikker315513/zenith-mobile",
+  "authors": ["you"],
+  "mcVersions": ["*"],
+  "mixins": [],
+
+  "panel": {
+    "spec": 1,
+    "title": "示例插件",
+    "desc": "开关 / 间隔",
+    "icon": "gear",
+    "order": 50,
+    "stateFile": "panel.json",
+    "schema": [
+      { "type": "group", "key": "basic", "label": "基本" },
+      {
+        "type": "switch",
+        "key": "enabled",
+        "label": "启用",
+        "default": true,
+        "help": "关掉后不再写 hello.json"
+      },
+      {
+        "type": "number",
+        "key": "interval",
+        "label": "写入间隔",
+        "min": 1,
+        "max": 300,
+        "step": 1,
+        "unit": "秒",
+        "default": 10
+      }
+    ]
+  }
+}
