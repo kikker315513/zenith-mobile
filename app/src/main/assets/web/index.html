@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="color-scheme" content="light dark">
 <title>Zenith Mobile</title>
+<script>
+/* 诊断：收集页面脚本错误，宿主在 onPageFinished 里读 window.__errs */
+window.__errs = [];
+window.addEventListener("error", function (e) {
+  window.__errs.push((e.message || "?") + " @" + (e.filename || "?") + ":" + (e.lineno || 0));
+});
+window.addEventListener("unhandledrejection", function (e) {
+  window.__errs.push("promise: " + (e.reason && e.reason.message ? e.reason.message : String(e.reason)));
+});
+</script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>

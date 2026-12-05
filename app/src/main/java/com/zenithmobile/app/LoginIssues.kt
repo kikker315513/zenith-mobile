@@ -72,6 +72,20 @@ object LoginIssues {
         lastKind = null
     }
 
+    /**
+     * 当前账号是不是「离线」模式。
+     *
+     * ★ 离线账号在 Mojang 那里根本没有档案，代理去要 profile / skin 必然失败 ——
+     *   这是预期行为，不是故障。以前不看账号类型，一律弹一段「网络抖动、检查加速器」，
+     *   在离线服上每 30 秒弹一次，纯属打扰。
+     */
+    private fun isOfflineAccount() =
+        Prefs.accountType.equals("offline", ignoreCase = true)
+
+    /** 这条问题在当前账号模式下值不值得提醒（给 UI 侧复用，例如 onResume 重放） */
+    fun shouldPrompt(issue: Issue): Boolean =
+        !(issue.kind == Kind.PROFILE && isOfflineAccount())
+
     fun scan(ctx: Context, line: String) {
         val kind = when {
             rePremium.containsMatchIn(line) -> Kind.NEED_PREMIUM
@@ -80,6 +94,8 @@ object LoginIssues {
             reAuth.containsMatchIn(line) -> Kind.AUTH
             else -> return
         }
+        // 离线模式下 profile 类报错直接吞掉：不记录、不通知、不弹
+        if (kind == Kind.PROFILE && isOfflineAccount()) return
         val now = System.currentTimeMillis()
         val issue = Issue(kind, line.trim(), now)
         val important = kind == Kind.NEED_PREMIUM || kind == Kind.THIRD_PARTY_AUTH

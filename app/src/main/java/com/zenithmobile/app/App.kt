@@ -11,6 +11,10 @@ class App : Application() {
         super.onCreate()
         instance = this
         Prefs.init(this)
+        // ★ 主题模式要从 Prefs 同步进 Compose 可观察状态，
+        //   否则进程冷启动后第一帧会按默认「跟随系统」渲染，
+        //   之后再切主题就看运气了。必须在任何 Activity 起来之前做。
+        com.zenithmobile.app.ui.theme.ThemeState.sync()
         applyTheme()
         // 系统栏样式由 enableEdgeToEdge + Compose 主题接管，不再逐 Activity 设置
         Bootstrap.ensureBundledPlugins(this)

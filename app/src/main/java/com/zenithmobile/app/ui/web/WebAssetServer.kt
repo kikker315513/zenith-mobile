@@ -14,73 +14,25 @@ import java.util.concurrent.TimeUnit
 /**
  * 资源加载 + API 代理。
  *
- * ★ 为什么不用 file:///android_asset/
+ * ★ 为什么不用 file:///android_asset/：
  *   1. file:// 源的 fetch 会被同源策略拦，页面里加载不到自己的 CSS/JS；
  *   2. 要开 allowFileAccessFromFileURLs 绕过，那是安全隐患；
  *   3. AssetLoader 给的是 https://appassets.androidplatform.net 这种可信源，
  *      页面的 fetch/XHR 正常工作，也不需要放宽文件访问权限。
  *
- * ★ 为什么要把 /api/ 开头的请求代理出去
+ * ★ 为什么要代理 /api/：
  *   assets/plugins/botctl-panel.jar 是预编译二进制（在代理进程里用
  *   com.sun.net.httpserver 起服务），改不了它的 CORS 响应头。
  *   页面是 https 源，直连 http://127.0.0.1:8080 会被浏览器同源策略拦。
  *   所以在 shouldInterceptRequest 里转发一次，顺带绕开 WebView 的明文限制。
- *
- * ★ 注释里不要写 "斜杠 + 星号" 这种字符组合
- *   Kotlin 的块注释是**可嵌套**的：注释正文里一旦出现开注释符号，
- *   嵌套深度 +1，而结尾只有一个闭合符号，于是文件末尾变成「未闭合注释」。
- *   本文件原先在正文里写了 API 通配路径，正是这个原因编译不过。
  */
 object WebAssetServer {
 
     /** AssetLoader 的虚拟域名 —— 页面里的相对路径都以此为基准 */
     const val ASSET_ORIGIN = "https://appassets.androidplatform.net"
 
-    /** 本地 API 前缀：页面请求 /api/ 下的任何路径时转发到下面的本地端口 */
+    /** 本地 API 前缀：页面请求 /api/xxx 时转发到下面的本地端口 */
     private const val API_PREFIX = "/api/"
-
-    /** 从 Content-Type 里抠 charset，例如 "application/json; charset=utf-8" */
-    private val CHARSET_RE = Regex("""charset\s*=\s*"?([\w-]+)""", RegexOption.IGNORE_CASE)
-
-    /**
-     * 不转发给 WebView 的响应头。
-     *
-     * content-length：我们给的是流，长度可能和头对不上，WebView 会一直等；
-     * content-encoding：HttpURLConnection 默认带 gzip 并已透明解压，
-     *   头里再声称 gzip 就会解码失败；
-     * transfer-encoding：同上，分块传输由 WebView 自己决定。
-     */
-    private val DROP_HEADERS = setOf(
-        "content-length", "content-encoding", "transfer-encoding"
-    )
-
-    /** 常见状态码的 reason phrase（setStatusCodeAndReasonPhrase 要求非空且无换行） */
-    private fun reasonOf(code: Int): String = when (code) {
-        200 -> "OK"
-        201 -> "Created"
-        202 -> "Accepted"
-        204 -> "No Content"
-        301 -> "Moved Permanently"
-        302 -> "Found"
-        304 -> "Not Modified"
-        400 -> "Bad Request"
-        401 -> "Unauthorized"
-        403 -> "Forbidden"
-        404 -> "Not Found"
-        405 -> "Method Not Allowed"
-        408 -> "Request Timeout"
-        409 -> "Conflict"
-        415 -> "Unsupported Media Type"
-        429 -> "Too Many Requests"
-        500 -> "Internal Server Error"
-        502 -> "Bad Gateway"
-        503 -> "Service Unavailable"
-        504 -> "Gateway Timeout"
-        in 200..299 -> "OK"
-        in 300..399 -> "Redirect"
-        in 400..499 -> "Client Error"
-        else -> "Server Error"
-    }
 
     @Volatile
     private var loader: WebViewAssetLoader? = null
@@ -126,7 +78,7 @@ object WebAssetServer {
     }
 
     /**
-     * 把 /api/ 下的请求转发到本地 BotCtl 面板。
+     * 把 /api/ 转发到本地 BotCtl 面板。
      *
      * ★ SSE（/api/logs/stream）要注意：不能一次性读完再返回，
      *   否则服务端的长连接会被客户端提前断开，事件流退化成一次性快照。
@@ -144,69 +96,33 @@ object WebAssetServer {
         }
 
         return try {
-            // ★ WebResourceRequest 只有 getRequestHeaders()，没有 getRequestHeader(String)。
-            //   拿到的是普通 Map，键大小写敏感；而原来的 getRequestHeader() 按约定是不敏感的，
-            //   所以这里自己按忽略大小写的方式取，保持原行为。
-            val incoming = req.requestHeaders.orEmpty()
-            fun header(vararg names: String): String? {
-                for (name in names) {
-                    incoming.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }
-                        ?.let { return it.value }
-                }
-                return null
-            }
+            val conn = URL(base + path).openConnection() as HttpURLConnection
+            conn.requestMethod = req.method ?: "GET"
+            conn.connectTimeout = 10_000
+            // SSE 必须不设 readTimeout，否则会被当成超时断开
+            conn.readTimeout = if (path.contains("stream")) 0 else 20_000
+            val reqHeaders = req.requestHeaders
+            conn.setRequestProperty("Accept", reqHeaders["Accept"] ?: "*/*")
+            reqHeaders["Cookie"]?.let { conn.setRequestProperty("Cookie", it) }
+            reqHeaders["Authorization"]?.let { conn.setRequestProperty("Authorization", it) }
+            conn.setRequestProperty("User-Agent", "ZenithMobile-WebView")
 
-            val acceptHeader = header("Accept")
-            val cookieHeader = header("Cookie")
-            val authHeader = header("Authorization")
-
-            val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = req.method ?: "GET"
-                connectTimeout = 10_000
-                // SSE 必须不设 readTimeout，否则会被当成超时断开
-                readTimeout = if (path.contains("stream")) 0 else 20_000
-
-                acceptHeader?.let { setRequestProperty("Accept", it) }
-                cookieHeader?.let { setRequestProperty("Cookie", it) }
-                authHeader?.let { setRequestProperty("Authorization", it) }
-                setRequestProperty("User-Agent", "ZenithMobile-WebView")
-
-                if (requestMethod != "GET" && requestMethod != "HEAD") {
-                    doOutput = true
-                }
+            if (conn.requestMethod != "GET" && conn.requestMethod != "HEAD") {
+                conn.doOutput = true
             }
 
             val code = conn.responseCode
-            // errorStream 在服务端没给响应体时是 null，补一个空流进去，
-            // 否则 WebView 会拿不到可读的数据而一直等待。
-            val stream = if (code in 200..299) {
-                conn.inputStream
-            } else {
-                conn.errorStream ?: ByteArrayInputStream(ByteArray(0))
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val ctype = conn.contentType ?: "application/json; charset=utf-8"
+            val charset = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE)
+                .find(ctype)?.groupValues?.get(1)?.trim()?.ifEmpty { null } ?: "UTF-8"
+
+            WebResourceResponse(ctype, charset, stream).also { resp ->
+                resp.responseHeaders = conn.headerFields.orEmpty()
+                    .filterKeys { it != null }
+                    .mapValues { (_, v) -> v.firstOrNull() ?: "" }
+                if (code !in 200..299) resp.setStatusCodeAndReasonPhrase(code, "Proxied")
             }
-
-            // ★ URLConnection 没有 getCharset()，charset 只能自己从 Content-Type 里解析
-            val rawType = conn.contentType ?: "application/json; charset=utf-8"
-            val mime = rawType.substringBefore(';').trim().ifEmpty { "application/json" }
-            val charset = CHARSET_RE.find(rawType)?.groupValues?.get(1)?.trim() ?: "UTF-8"
-
-            // 只转发安全的头，见 DROP_HEADERS 的说明。
-            // headerFields 里可能有一个 null key（HTTP 状态行），要跳过。
-            val forwarded = LinkedHashMap<String, String>()
-            for ((k, v) in conn.headerFields.orEmpty()) {
-                val key = k ?: continue
-                if (key.isBlank()) continue
-                if (key.lowercase() in DROP_HEADERS) continue
-                if (key.equals("Content-Type", ignoreCase = true)) continue
-                forwarded[key] = v.joinToString(", ")
-            }
-
-            // ★ 用 6 参数构造函数一次成型。
-            //   WebResourceResponse **没有** setStatusCode(int)，
-            //   只有 setStatusCodeAndReasonPhrase(int, String)；
-            //   而且状态码必须在 100..599 之间，reason 不能为 null 或含换行。
-            val safeCode = code.coerceIn(100, 599)
-            WebResourceResponse(mime, charset, safeCode, reasonOf(safeCode), forwarded, stream)
         } catch (t: Throwable) {
             jsonError(502, t.message ?: "proxy failed")
         }
@@ -254,14 +170,10 @@ object WebAssetServer {
 
     private fun jsonError(code: Int, msg: String): WebResourceResponse {
         val body = """{"error":${org.json.JSONObject.quote(msg)}}"""
-        val safeCode = code.coerceIn(100, 599)
         return WebResourceResponse(
-            "application/json",
+            "application/json; charset=utf-8",
             "UTF-8",
-            safeCode,
-            reasonOf(safeCode),
-            emptyMap(),
-            ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))
-        )
+            ByteArrayInputStream(body.toByteArray())
+        ).also { resp -> resp.setStatusCodeAndReasonPhrase(code, "Proxied") }
     }
 }

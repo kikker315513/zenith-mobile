@@ -34,7 +34,10 @@ fun ZenithTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val isDark = when (Prefs.themeMode) {
+    // ★ 读 ThemeState（mutableStateOf）而不是 Prefs.themeMode：
+    //   Prefs 那层 getter 不受 Compose 追踪，改完不会重组，必须重启才生效。
+    //   这里读 state，切模式时整棵树重组、colorScheme 换掉、全 App 立刻变。
+    val isDark = when (ThemeState.mode) {
         "light" -> false
         "dark" -> true
         else -> darkTheme
@@ -48,7 +51,7 @@ fun ZenithTheme(
 
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        motionScheme = if (Prefs.reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
+        motionScheme = if (ThemeState.reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
         typography = ZenithTypography,
         content = content
     )

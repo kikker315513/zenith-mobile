@@ -465,8 +465,11 @@ private typealias Events = com.zenithmobile.app.Events
 
 @Composable
 fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
-    var mode by remember { mutableStateOf(Prefs.themeMode) }
-    var reduce by remember { mutableStateOf(Prefs.reduceMotion) }
+    // ★ 直接读 ThemeState（Compose state）：切一下整棵树就换主题，即时生效。
+    //   原来这里用 remember 存了份本地副本，只有单选按钮自己重绘，
+    //   MaterialTheme 没换，所以要重启 App 才能看到深色。
+    val mode = com.zenithmobile.app.ui.theme.ThemeState.mode
+    val reduce = com.zenithmobile.app.ui.theme.ThemeState.reduceMotion
     SubPageScaffold(title = "外观", onBack = onBack) { pad ->
         Column(
             Modifier
@@ -483,11 +486,10 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
-                        androidx.compose.material3.RadioButton(selected = mode == k, onClick = {
-                            mode = k
-                            Prefs.themeMode = k
-                            com.zenithmobile.app.App.applyTheme()
-                        })
+                        androidx.compose.material3.RadioButton(
+                            selected = mode == k,
+                            onClick = { com.zenithmobile.app.ui.theme.ThemeState.changeMode(k) }
+                        )
                         Text(label, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
                     }
                 }
@@ -504,7 +506,9 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             ZenithCard {
                 CardTitle("动画")
                 Spacer(Modifier.height(6.dp))
-                SwitchRow("减少动效", reduce, { reduce = it; Prefs.reduceMotion = it })
+                SwitchRow("减少动效", reduce, {
+                    com.zenithmobile.app.ui.theme.ThemeState.changeReduceMotion(it)
+                })
                 Dim("打开后：跳过启动动画、主页背景光斑不再飘动、区块直接显示。省电，也不晃眼。", Modifier.padding(top = 4.dp))
             }
             Spacer(Modifier.height(8.dp))

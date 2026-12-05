@@ -13,6 +13,12 @@ import com.zenithmobile.app.ui.MainViewModel
 import com.zenithmobile.app.ui.components.ZenithDialogHost
 import com.zenithmobile.app.ui.components.ZenithToastHost
 import com.zenithmobile.app.ui.theme.ZenithTheme
+import android.graphics.drawable.ColorDrawable
+import androidx.activity.SystemBarStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * 唯一的 Activity（启动页除外）。
@@ -31,6 +37,28 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ZenithTheme {
+                // ★ 手动切深色时，XML 里的 windowBackground 还是 @color/bg（浅色），
+                //   系统栏图标也还按浅色画 —— 边缘、切页缝隙、状态栏就会露旧色，
+                //   看起来「半黑半白」。这里每次主题变化都同步一次。
+                val bg = MaterialTheme.colorScheme.background
+                val dark = bg.luminance() < 0.5f
+                SideEffect {
+                    window.setBackgroundDrawable(ColorDrawable(bg.toArgb()))
+                    enableEdgeToEdge(
+                        statusBarStyle = if (dark)
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        else SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        ),
+                        navigationBarStyle = if (dark)
+                            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        else SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    )
+                }
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.lifecycle.compose.LocalLifecycleOwner provides this
                 ) {

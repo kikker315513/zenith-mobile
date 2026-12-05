@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.*
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,9 @@ import com.zenithmobile.app.ui.components.SectionHeader
 import com.zenithmobile.app.ui.components.ZenithCard
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.rememberCoroutineScope
 
 /** 喊话页（云析风格） */
 @Composable
@@ -128,12 +132,24 @@ private suspend fun withContextMain(block: () -> Unit) {
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { block() }
 }
 
+/** 把地图交给系统里的图片查看器 / 浏览器打开；失败用 Toast 提示，不静默。 */
+private fun pickExternally(ctx: android.content.Context, name: String, scope: kotlinx.coroutines.CoroutineScope) {
+    scope.launch {
+        // 先给个即时反馈：下载 + 唤起查看器要几百毫秒，不然像没点中
+        Toast.makeText(ctx, "正在打开…", Toast.LENGTH_SHORT).show()
+        val err = MapImages.shareOrView(ctx, BotCtlApi.mapImageUrl(name), name)
+        if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_SHORT).show()
+    }
+}
+
 /** 地图页（云析风格） */
 @Composable
 fun MapTab(vm: BotCtlViewModel) {
     var radius by remember { mutableStateOf("6") }
     var zoom by remember { mutableStateOf<String?>(null) }
     val files by vm.mapFiles
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -172,13 +188,10 @@ fun MapTab(vm: BotCtlViewModel) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { name ->
                         ZenithCard(Modifier.weight(1f)) {
-                            Box(
-                                Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("🗺", fontSize = 22.sp)
-                            }
+                            MapThumb(
+                                url = BotCtlApi.mapImageUrl(name),
+                                modifier = Modifier.fillMaxWidth().height(64.dp)
+                            )
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 name.removeSuffix(".png"),
@@ -188,6 +201,12 @@ fun MapTab(vm: BotCtlViewModel) {
                             Row(Modifier.fillMaxWidth()) {
                                 TextButton(onClick = { zoom = name }, contentPadding = PaddingValues(0.dp)) {
                                     Text("放大", fontSize = 10.sp)
+                                }
+                                TextButton(
+                                    onClick = { pickExternally(ctx, name, scope) },
+                                    contentPadding = PaddingValues(horizontal = 2.dp)
+                                ) {
+                                    Text("查看/分享", fontSize = 10.sp)
                                 }
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = { vm.deleteMap(name) }, contentPadding = PaddingValues(0.dp)) {
@@ -210,14 +229,17 @@ fun MapTab(vm: BotCtlViewModel) {
             title = { Text(name.removeSuffix(".png"), fontSize = 15.sp) },
             text = {
                 Column {
-                    Box(
-                        Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center
-                    ) { Text("地图缩略图（需要图片加载组件）", fontSize = 11.sp) }
-                    Spacer(Modifier.height(8.dp))
-                    Text(BotCtlApi.mapImageUrl(name), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                    MapThumb(
+                        url = BotCtlApi.mapImageUrl(name),
+                        modifier = Modifier.fillMaxWidth().height(240.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(BotCtlApi.mapImageUrl(name), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickExternally(ctx, name, scope) }) { Text("查看/分享") }
             }
         )
     }

@@ -142,7 +142,7 @@ object ServerQuery {
                 online = players?.optInt("online", -1) ?: -1,
                 max = players?.optInt("max", -1) ?: -1,
                 latencyMs = latency,
-                version = j.optJSONObject("version")?.optString("name").orEmpty(),
+                version = clean(j.optJSONObject("version")?.optString("name").orEmpty()),
                 motd = clean(flatten(j.opt("description")))
             )
         }
@@ -227,7 +227,7 @@ object ServerQuery {
                 online = players?.optInt("online", -1) ?: -1,
                 max = players?.optInt("max", -1) ?: -1,
                 latencyMs = -1,
-                version = j.optString("version"),
+                version = clean(j.optString("version")),
                 motd = clean(motd)
             )
         } catch (_: Throwable) {
@@ -254,9 +254,19 @@ object ServerQuery {
         return null
     }
 
-    /** 颜色码 §a §l 之类全去掉，聊天里那种乱码对用户没意义 */
-    private fun clean(s: String): String =
-        s.replace(Regex("§."), "").replace(Regex("\\s+"), " ").trim()
+    /**
+     * 颜色码 §a §l 之类全去掉。
+     *
+     * ★ 服务器经常把 version.name 填成自己的名字（例如 `§53C3U.org§r`），
+     *   不清洗就直接漏到界面上，看着像乱码。
+     *   这里用 \\u00A7 而不是字面的 §：源码里写成符号字符时，
+     *   一旦文件编码没保住就会变成别的字节，匹配直接失效。
+     */
+    private fun clean(s: String): String = s
+        .replace(Regex("\\u00A7."), "")
+        .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
     private fun flatten(o: Any?): String {
         when (o) {

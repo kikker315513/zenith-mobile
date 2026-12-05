@@ -35,8 +35,8 @@ android {
         //   MAJOR +1 = 重大改版 / 架构变化
         // versionCode = MAJOR*10000 + MINOR*100 + PATCH，单调递增可直接覆盖安装
         // （早期测试版用过 10/11 这类小号，现在远大于它们）
-        versionCode = 30301
-        versionName = "3.3.1"
+        versionCode = 10300
+        versionName = "1.3.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

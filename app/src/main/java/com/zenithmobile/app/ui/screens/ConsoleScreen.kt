@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,6 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenithmobile.app.LogBus
@@ -55,6 +59,7 @@ import com.zenithmobile.app.Prefs
 import com.zenithmobile.app.ProxyRunner
 import com.zenithmobile.app.ServerChat
 import com.zenithmobile.app.ui.MainViewModel
+import com.zenithmobile.app.ui.components.ScrollToBottomBall
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -130,6 +135,10 @@ fun ConsoleScreen(vm: MainViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(100)
+            // ★ 手指还在滑（含惯性滑动）时不要往列表里塞新行。
+            //   LazyColumn 一边滚动一边插行，每插一批都要重新测量可见项，
+            //   滚动就跟不上手指。先把新行攒在 pending 里，停手后一次性补上。
+            if (listState.isScrollInProgress) continue
             if (pendingCount.get() > 0) {
                 val batch = ArrayList<String>(pendingCount.get())
                 while (true) {
@@ -160,8 +169,13 @@ fun ConsoleScreen(vm: MainViewModel) {
     //      只有「本来就在底部附近」才跟随。
     LaunchedEffect(flushTick.value) {
         if (lines.isEmpty()) return@LaunchedEffect
-        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val atBottom = last >= lines.size - 3
+        // ★ 用户正在滑就绝不跟随。原来只用「距底部 3 行内」判断，
+        //   往上轻轻一滑仍在容差内，立刻被 scrollToItem 拽回底部，
+        //   手感就是「怎么都滑不上去」。
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        val info = listState.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val atBottom = last >= lines.size - 1
         if (atBottom) listState.scrollToItem(lines.lastIndex)
     }
 
@@ -185,11 +199,26 @@ fun ConsoleScreen(vm: MainViewModel) {
         }
 
         // 日志区
+        var logsBoxWidth by remember { mutableIntStateOf(0) }
+        // 悬浮球展开/收起，提升到这里：点日志空白处也要能收起来
+        var ballExpanded by remember { mutableStateOf(true) }
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clipToBounds()
+                .onSizeChanged { logsBoxWidth = it.width }
+                // 点日志区域的空白处 → 立刻把球收起来
+                .pointerInput(Unit) {
+                    detectTapGestures {
+                        ballExpanded = false
+                    }
+                }
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(top = 6.dp)
                 .background(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -200,14 +229,33 @@ fun ConsoleScreen(vm: MainViewModel) {
             // ★ 给每行加 key：没有 key 的话 LazyColumn 按位置复用节点，
             //   头部一旦被裁掉，后面所有行的内容都要重新绑定并重绘；
             //   有 key 就只动真正变了的行。
-            //   key 用「行号 + 内容哈希」，同一行内容重复也不会撞 key。
-            itemsIndexed(lines, key = { i, line -> i.toLong() * 31 + line.hashCode().toLong() }) { _, line ->
+            //   key 只用行号，别混 hashCode —— 堆栈行几百字符，每帧算哈希很浪费。
+            itemsIndexed(
+                lines,
+                key = { i, _ -> i.toLong() },
+                contentType = { _, _ -> "log" }
+            ) { _, line ->
                 Text(
                     line, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
                     lineHeight = 14.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
+
+            }
+
+            // 悬浮球：还有内容在下面时才显示；静置几秒自动缩成小竖条，
+            // 点一下重新展开，按住可拖动，缩回时吸附到最近的一侧。
+            ScrollToBottomBall(
+                expanded = ballExpanded,
+                onExpandedChange = { ballExpanded = it },
+                parentWidth = logsBoxWidth,
+                onClick = {
+                    if (lines.isNotEmpty()) {
+                        scope.launch { listState.animateScrollToItem(lines.lastIndex) }
+                    }
+                }
+            )
         }
 
         // 目标切换
