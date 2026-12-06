@@ -116,7 +116,7 @@ object RuntimeFetch {
             // 整体 md5 校验（整文件已知值，防止拼接顺序错）
             val wholeMd5 = if (kind == "jre")
                 "d1d86e0b1fc3d53e2654fec9b4077ae5"
-            else "6c613379692e585fd8b5aefb5213e672"
+            else "829e47b65d93bc4328782b1eb2449e52"
             if (!md5(tmpOut).equals(wholeMd5, true)) {
                 tmpOut.delete()
                 throw IllegalStateException("${kind} 整体校验失败")

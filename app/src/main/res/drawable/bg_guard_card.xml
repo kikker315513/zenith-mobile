@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 后台保活页卡片：YunX 风格（surfaceContainerLow，16dp 大圆角，无描边） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/guard_surface" />
+    <corners android:radius="16dp" />
+</shape>

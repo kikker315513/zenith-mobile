@@ -20,4 +20,12 @@
     <color name="drawer_bg">#1A1D22</color>
     <color name="log_text">#C3CBD9</color>
     <color name="scrim">#B3000000</color>
+    <!-- 后台保活页（YunX 风格，暗色） -->
+    <color name="guard_bg">#111418</color>
+    <color name="guard_surface">#1A1D22</color>
+    <color name="guard_surface_container">#23262B</color>
+    <color name="guard_btn_container">#284777</color>
+    <color name="guard_on_btn_container">#AAC7FF</color>
+    <color name="guard_icon_container">#3E4759</color>
+    <color name="guard_on_icon_container">#DAE2F9</color>
 </resources>
