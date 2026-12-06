@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Zenith Mobile</string>
+    <string name="guard_a11y_label">Zenith 后台守护</string>
+    <string name="guard_nls_label">Zenith 后台守护（通知唤醒）</string>
+    <string name="guard_a11y_desc">仅用于让代理在锁屏后保持运行。本服务不读取屏幕内容，也不模拟任何点击。</string>
 </resources>

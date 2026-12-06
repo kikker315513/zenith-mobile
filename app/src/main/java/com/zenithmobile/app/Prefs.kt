@@ -119,6 +119,18 @@ object Prefs {
         get() = sp.getBoolean("keep_awake", true)
         set(v) = sp.edit().putBoolean("keep_awake", v).apply()
 
+    // ---- 保活（:guard 守护进程）----
+
+    /** 总开关：默认关。开了才会启用看门狗和自愈闹钟，需要用户自己授权 */
+    var guardEnabled: Boolean
+        get() = sp.getBoolean("guard_enabled", false)
+        set(v) = sp.edit().putBoolean("guard_enabled", v).apply()
+
+    /** 最近一次体检时间，界面显示「多久没体检了」 */
+    var guardCheckedAt: Long
+        get() = sp.getLong("guard_checked_at", 0L)
+        set(v) = sp.edit().putLong("guard_checked_at", v).apply()
+
     // ---- jar 通道 ----
     /** 例如 java.1.21.4 */
     var releaseChannel: String

@@ -50,6 +50,8 @@ import com.zenithmobile.app.ui.components.Dim
 import com.zenithmobile.app.ui.components.ZenithCard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.zenithmobile.app.PluginPanelActivity
+import com.zenithmobile.app.PluginPanels
 
 /**
  * 插件 Tab。逻辑与原 PluginsFragment 一致：
@@ -366,6 +368,18 @@ private fun PluginRow(p: Plugins.Info, onInfo: () -> Unit, onDelete: () -> Unit,
                 )
             }
             Spacer(Modifier.weight(1f))
+            // 插件自己在 manifest 里写了 panel 段，才有这个入口
+            if (PluginPanels.parse(p.panel) != null) {
+                TextButton(onClick = {
+                    if (!p.enabled) {
+                        android.widget.Toast.makeText(
+                            ctx, "先打开插件开关（并重启代理），面板里的接口才连得上",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    PluginPanelActivity.open(ctx, p.id)
+                }) { Text("面板", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+            }
             TextButton(onClick = onInfo) { Text("详情", fontSize = 11.5.sp) }
             if (!builtin) {
                 TextButton(onClick = onDelete) { Text("删除", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error) }

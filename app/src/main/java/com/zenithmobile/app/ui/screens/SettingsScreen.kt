@@ -57,6 +57,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import com.zenithmobile.app.GuardActivity
 
 /**
  * 设置页。★ save() 的 18 项 Prefs 写入 + AutoLogin.reset + ConfigRepo.apply 不能丢。
@@ -501,6 +502,13 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                 TextButton(onClick = { onOpenSub(route) }, modifier = Modifier.fillMaxWidth()) {
                     Text(label, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
                 }
+            }
+            // 保活页是原生 XML 页面（带四步授权引导和实时状态），直接起 Activity
+            TextButton(
+                onClick = { ctx.startActivity(android.content.Intent(ctx, GuardActivity::class.java)) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("后台保活 / 防杀", fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
             }
         }
 

@@ -38,3 +38,6 @@ app/src/main/assets/plugins/*.jar
 # ---- 插件编译中间产物（源码在 tools/state-plugin/src）----
 tools/state-plugin/build/
 tools/state-plugin/*.jar
+
+# ---- Kotlin 增量编译缓存 ----
+.kotlin/

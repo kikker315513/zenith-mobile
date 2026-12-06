@@ -28,7 +28,9 @@ object Plugins {
         val id: String,
         val version: String,
         val name: String,
-        val enabled: Boolean
+        val enabled: Boolean,
+        /** jar 里 panel 段的原始对象；没有面板的插件这里是 null */
+        val panel: JSONObject? = null
     ) {
         val display: String
             get() = buildString {
@@ -54,7 +56,8 @@ object Plugins {
                     id = meta?.optString("id").orEmpty().ifEmpty { f.nameWithoutExtension },
                     version = meta?.optString("version").orEmpty(),
                     name = meta?.optString("name").orEmpty(),
-                    enabled = enabled
+                    enabled = enabled,
+                    panel = meta?.optJSONObject("panel")
                 )
             }
             .sortedBy { it.id.lowercase() }

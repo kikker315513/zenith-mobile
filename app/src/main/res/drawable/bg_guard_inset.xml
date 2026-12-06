@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 后台保活页内嵌块（提示、日志）：surfaceContainer -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/guard_surface_container" />
+    <corners android:radius="12dp" />
+</shape>

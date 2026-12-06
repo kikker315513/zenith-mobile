@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    空壳无障碍服务：不读屏幕、不模拟点击，只提供进程优先级。
+    canRetrieveWindowContent=false 是刻意的——能少要一点权限就少要一点。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/guard_a11y_desc"
+    android:notificationTimeout="100" />

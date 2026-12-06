@@ -35,8 +35,8 @@ android {
         //   MAJOR +1 = 重大改版 / 架构变化
         // versionCode = MAJOR*10000 + MINOR*100 + PATCH，单调递增可直接覆盖安装
         // （早期测试版用过 10/11 这类小号，现在远大于它们）
-        versionCode = 10300
-        versionName = "1.3.0"
+        versionCode = 10302
+        versionName = "1.3.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -73,9 +73,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Kotlin 2.x 默认跟随运行 Gradle 的 JDK（本机是 21），会和 Java 的 17 打架，
+    // 这里显式钉到 17，两边一致才能过 JVM-target 校验。
+    kotlinOptions {
+        jvmTarget = "17"
+    }
     buildFeatures {
         compose = true
         buildConfig = true
+        // 两个原生页面（后台保活 / 插件面板）用 ViewBinding
+        viewBinding = true
     }
     androidResources {
         // 运行环境压缩包本身已经压缩过，避免二次压缩导致安装/解压变慢

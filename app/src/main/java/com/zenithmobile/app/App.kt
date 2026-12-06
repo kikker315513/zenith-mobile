@@ -9,6 +9,15 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // :guard 是保活的守护进程，只需要读配置和看心跳文件。
+        // 主进程里要做的那一堆事（解压插件、注册监听、建通知渠道）在这儿全是多余的，
+        // 而且会让守护进程变重——它越轻，越不容易被一起回收。
+        if (isGuardProcess()) {
+            Prefs.init(this)
+            return
+        }
+
         instance = this
         Prefs.init(this)
         // ★ 主题模式要从 Prefs 同步进 Compose 可观察状态，
@@ -40,6 +49,16 @@ class App : Application() {
         const val CHANNEL_PROXY = "proxy_status"
         lateinit var instance: App
             private set
+
+        /** 当前进程是不是 :guard */
+        fun isGuardProcess(): Boolean = runCatching {
+            val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                android.app.Application.getProcessName()
+            } else {
+                java.io.File("/proc/self/cmdline").readText().trim('\u0000', '\n', ' ')
+            }
+            name.endsWith(":guard")
+        }.getOrDefault(false)
 
         /**
          * 把 Prefs 里的主题选择落到 AppCompatDelegate。
