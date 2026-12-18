@@ -123,7 +123,7 @@ object RuntimeFetch {
             }
             // 再用 SHA-256 过一遍：md5 只防传输损坏，抗碰撞还得看它
             val wholeSha = if (kind == "jre")
-                "ce699387cf73ef4ac4ee4aa344c22f81b8974d96732531b607f603a859e00dff"
+                "c4e0980b42008c67ac036614d26fd9445d457b2cca009993919c69eb38685971"
             else "05ab0366066d8cf0c4057f0b40ff2d85829b7c6d127c42bc1fdbc2f763c965d7"
             if (!Hashes.sha256(tmpOut).equals(wholeSha, true)) {
                 tmpOut.delete()
