@@ -84,13 +84,18 @@ object Plugins {
      */
     fun install(ctx: Context, input: String, onProgress: (String) -> Unit): Result<Info> {
         return runCatching {
-            val url = resolveUrl(input.trim(), onProgress)
+            val r = resolveUrl(input.trim(), onProgress)
             onProgress("下载中…")
             val tmp = File(ctx.cacheDir, "plugin-${System.currentTimeMillis()}.jar")
-            download(url, tmp)
+            download(r.url, tmp, r.sha256)
+            if (r.sha256 != null) onProgress("SHA-256 校验通过")
+            else onProgress("来源没有提供校验值，已记录 SHA-256：${Hashes.sha256(tmp).take(16)}…")
             commit(ctx, tmp, onProgress)
         }
     }
+
+    /** 解析出来的下载目标；sha256 来自 GitHub release 的 digest 字段（有就校验） */
+    private data class Target(val url: String, val sha256: String?)
 
     /**
      * 从手机本地导入已经下载好的 jar（系统文件选择器选的 URI）。
@@ -156,8 +161,9 @@ object Plugins {
         )
     }
 
-    private fun resolveUrl(input: String, onProgress: (String) -> Unit): String {
-        if (input.startsWith("http://") || input.startsWith("https://")) return input
+    private fun resolveUrl(input: String, onProgress: (String) -> Unit): Target {
+        if (input.startsWith("http://")) throw java.io.IOException("只接受 HTTPS 地址（http 会被中间人换包）")
+        if (input.startsWith("https://")) return Target(input, null)
         if (!input.matches(Regex("""[\w.\-]+/[\w.\-]+"""))) {
             throw java.io.IOException("填完整 jar 地址，或 GitHub 仓库（owner/repo）")
         }
@@ -169,13 +175,16 @@ object Plugins {
             val a = arr.getJSONObject(i)
             val name = a.optString("name")
             if (name.endsWith(".jar") && !name.contains("sources") && !name.contains("javadoc")) {
-                return a.optString("browser_download_url")
+                // GitHub 会附 digest: "sha256:<hex>"；老 release 可能没有
+                val digest = a.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 }
+                return Target(a.optString("browser_download_url"), digest)
             }
         }
         throw java.io.IOException("这个 release 里没有 .jar 附件")
     }
 
-    private fun download(url: String, out: File) {
+    private fun download(url: String, out: File, expectedSha256: String?) {
+        if (!url.startsWith("https://")) throw java.io.IOException("只接受 HTTPS 下载地址")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 30000
@@ -186,6 +195,15 @@ object Plugins {
             throw java.io.IOException("HTTP ${conn.responseCode}")
         }
         conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
+
+        // ★ 下载物是要"执行"的 jar：有官方 digest 就必须对得上，对不上直接删掉
+        if (expectedSha256 != null) {
+            val actual = Hashes.sha256(out)
+            if (!actual.equals(expectedSha256, ignoreCase = true)) {
+                out.delete()
+                throw SecurityException("SHA-256 不一致，已丢弃：期望 $expectedSha256，实际 $actual")
+            }
+        }
     }
 
     private fun readMeta(f: File): JSONObject? = runCatching {

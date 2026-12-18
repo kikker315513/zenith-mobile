@@ -71,12 +71,11 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
         }
     }
 
-    val tpl = Prefs.loginCmdTemplate.trim()
-    val pwd = Prefs.serverPassword
-    val pwdState = when {
-        pwd.isNotEmpty() -> "密码：已填（${pwd.length} 位，日志里显示为 ****）"
-        tpl.contains("{password}") -> "密码：未填 —— 含 {password} 的那条会被跳过，去账号页补上"
-        else -> "密码：未填（指令里没用到 {password}，不影响）"
+    val login = Prefs.loginCommand.trim()
+    val loginHint = when {
+        login.isEmpty() -> "还没填。去设置页写一句整的，比如 /login 你的密码"
+        login.contains("你的密码") -> "指令里还是「你的密码」，记得换成真实密码"
+        else -> "按顺序发；日志里 /login 后面的内容会显示成 ****"
     }
 
     SubPageScaffold(title = "进服自动登录", onBack = onBack) { pad ->
@@ -96,7 +95,7 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 CardTitle("进服后先发这条")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    tpl.ifEmpty { "（空：不会自动发登录指令）" },
+                    login.ifEmpty { "（空：不会自动发登录指令）" },
                     fontFamily = FontFamily.Monospace, fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
@@ -104,9 +103,9 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), MaterialTheme.shapes.medium)
                         .padding(10.dp)
                 )
-                Dim(pwdState, Modifier.padding(top = 4.dp))
-                TextButton(onClick = { vm.setNavigateSettings { }; vm.toast("去设置页改指令 / 填密码") }) {
-                    Text("去账号页改指令 / 填密码", fontSize = 12.sp)
+                Dim(loginHint, Modifier.padding(top = 4.dp))
+                TextButton(onClick = { vm.setNavigateSettings { }; vm.toast("去设置页改登录指令") }) {
+                    Text("去设置页改登录指令", fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -618,7 +617,7 @@ fun AboutScreen(onBack: () -> Unit = {}) {
                 "本地提醒" to "在「角色日记」页打开「受伤提醒」或「靠近提醒」，手机会弹本地通知。白名单里的人不提醒，同一个人 5 分钟内只提醒一次。",
                 "不开游戏看排队" to "不用启动游戏，直接问服务器现在排多少人。点「刷新」立即更新，平时每 30 秒自动更新。",
                 "离线登录进不去？" to "有的服务器同时开了正版验证和离线登录。在「设置 → MC 账号」里把「离线兼容模式」打开就行。",
-                "进服自动登录" to "在「设置 → MC 账号」里填服务器密码和登录指令（/login {password}），打开「进服后自动发送」。排队时不发，真正站进服务器之后才发。",
+                "进服自动登录" to "在「设置 → MC 账号」里写一句登录指令（例如 /login 你的密码），打开「进服后自动发送」。排队时不发，真正站进服务器之后才发。",
                 "往游戏里发消息" to "在「日志」Tab 里切到「游戏内」，输入要发的话点发送。/ 开头当指令，其余当聊天。",
                 "浅色 / 深色" to "在「设置 → 外观」里选跟随系统、浅色或深色。启动画面固定深色。",
                 "内网穿透" to "在「设置 → 内网穿透」里，用樱花 FRP 做一条 TCP 隧道，把远程地址发给朋友。",

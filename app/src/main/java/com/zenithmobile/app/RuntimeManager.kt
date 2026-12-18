@@ -41,9 +41,12 @@ object RuntimeManager {
     fun packFile(ctx: Context): File = File(ctx.cacheDir, "runtime/jre-arm64.pack")
 
     fun install(ctx: Context, onProgress: (Int, String) -> Unit): Result<String> {
+        // 解压到旁边的 .tmp 目录，全部成功后再原子替换真正的 jre 目录：
+        // 中途被杀 / 断电只会留下一个 .tmp，下次重解会把它清掉，不会半成品当成品用。
+        val tmpDir = File(jreDir(ctx).parentFile, jreDir(ctx).name + ".tmp")
         return try {
-            val dir = jreDir(ctx)
-            if (dir.exists()) dir.deleteRecursively()
+            val dir = tmpDir
+            tmpDir.deleteRecursively()
             dir.mkdirs()
 
             onProgress(1, "准备解压运行环境…")
@@ -74,8 +77,16 @@ object RuntimeManager {
                 }
             }
 
-            onProgress(92, "修复文件权限…")
+            onProgress(90, "修复文件权限…")
             fixPermissions(dir)
+
+            onProgress(93, "切换到新运行环境…")
+            val real = jreDir(ctx)
+            real.deleteRecursively()
+            if (!tmpDir.renameTo(real)) {
+                tmpDir.copyRecursively(real, overwrite = true)
+                tmpDir.deleteRecursively()
+            }
 
             onProgress(96, "自检 java -version…")
             val ver = selfTest(ctx)
@@ -83,6 +94,7 @@ object RuntimeManager {
             onProgress(100, "运行环境就绪")
             Result.success(ver)
         } catch (t: Throwable) {
+            runCatching { tmpDir.deleteRecursively() }
             Result.failure(t)
         }
     }

@@ -156,6 +156,18 @@ fun MapTab(vm: BotCtlViewModel) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (BotCtlPrefs.pass.isBlank()) {
+            Text(
+                "面板还没设密码。插件把 /maps/* 当静态文件直接对外提供，同网段的人拿到地址就能下图。\n" +
+                    "去「面板 → 设置」点「生成面板密码」，重启代理后生效。",
+                fontSize = 11.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f), MaterialTheme.shapes.large)
+                    .padding(12.dp)
+            )
+        }
+
         ZenithCard {
             SectionHeader(Icons.Outlined.Info, "生成地图")
             Spacer(Modifier.height(12.dp))
@@ -189,7 +201,7 @@ fun MapTab(vm: BotCtlViewModel) {
                     row.forEach { name ->
                         ZenithCard(Modifier.weight(1f)) {
                             MapThumb(
-                                url = BotCtlApi.mapImageUrl(name),
+                                name = name,
                                 modifier = Modifier.fillMaxWidth().height(64.dp)
                             )
                             Spacer(Modifier.height(6.dp))
@@ -230,12 +242,16 @@ fun MapTab(vm: BotCtlViewModel) {
             text = {
                 Column {
                     MapThumb(
-                        url = BotCtlApi.mapImageUrl(name),
+                        name = name,
                         modifier = Modifier.fillMaxWidth().height(240.dp),
                         contentScale = ContentScale.Fit
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(BotCtlApi.mapImageUrl(name), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "用「查看/分享」可以存进相册；不再给出可直连的地址，避免被同网段的人直接拿走。",
+                        fontSize = 9.sp, lineHeight = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             dismissButton = {
@@ -265,6 +281,31 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 面板安全：没密码时一键补齐（issue #2）
+        if (!PanelGuard.hasPassword(ctx)) {
+            ZenithCard {
+                SectionHeader(Icons.Outlined.Info, "面板安全")
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "面板现在没有密码。插件把地图图片当静态文件直接对外提供，\n" +
+                        "同一个 WiFi 下的设备只要知道地址就能把图拿走、也能触发发包。\n" +
+                        "生成一个密码写进插件配置，重启代理后 /api/* 就必须带凭据。",
+                    fontSize = 12.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                BotBtn("生成面板密码", {
+                    PanelGuard.ensurePassword(ctx)
+                        .onSuccess { pwd -> autoMsg = "已生成密码：$pwd\n重启代理后生效，App 会自动带上它登录" }
+                        .onFailure { autoMsg = "生成失败：${it.message}" }
+                }, Modifier.fillMaxWidth())
+                if (autoMsg.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(autoMsg, fontSize = 11.sp, lineHeight = 16.sp)
+                }
+            }
+        }
+
         // 自动识别状态
         ZenithCard {
             SectionHeader(Icons.Outlined.Info, "面板连接")

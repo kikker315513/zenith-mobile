@@ -8,11 +8,38 @@ import android.content.SharedPreferences
  */
 object Prefs {
 
-    private lateinit var sp: SharedPreferences
+    private lateinit var prefs: SharedPreferences
+    private lateinit var sp: Store
 
     fun init(ctx: Context) {
-        sp = ctx.getSharedPreferences("zenith_mobile", Context.MODE_PRIVATE)
+        // 账号要先就位：Store 的键前缀取决于「当前是哪个账号」
+        Accounts.init(ctx)
+        prefs = ctx.getSharedPreferences("zenith_mobile", Context.MODE_PRIVATE)
+        sp = Store(prefs)
         migrateLegacyLogin()
+        migrateLoginCommand()
+    }
+
+    /**
+     * 1.3.3 起登录指令只有一个框：用户直接填「/login 你的密码」。
+     *
+     * 旧版是「服务器密码」+「指令模板（{password} 占位）」两个框，
+     * 很多人不知道该填哪个，填了密码不填模板、或者模板里没写 {password}，
+     * 结果进服什么也不发。这里在升级时把两个框的内容合成一句真指令，
+     * 用户打开设置就能看到自己那条现成的。
+     */
+    private fun migrateLoginCommand() {
+        if (sp.contains("login_cmd_one")) return
+        val tpl = sp.getString("login_cmd_tpl", "/login {password}") ?: "/login {password}"
+        val pwd = sp.getString("server_password", "") ?: ""
+        val user = sp.getString("username", "") ?: ""
+        val merged = tpl.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+            // 没填密码时，含 {password} 的那条发出去只会报错，迁移时直接丢掉
+            .filter { !(pwd.isBlank() && it.contains("{password}")) }
+            .joinToString("\n") { it.replace("{password}", pwd).replace("{user}", user) }
+        sp.edit().putString("login_cmd_one", merged).apply()
     }
 
     /**
@@ -32,6 +59,17 @@ object Prefs {
             .putString("extra_cmds", lines.drop(1).joinToString("\n"))
             .apply()
     }
+
+    /**
+     * 代理监听地址：false（默认）= 只监听 127.0.0.1，本机才能连；
+     * true = 0.0.0.0，同一 WiFi / 热点 / VPN 的其它设备也能连进来。
+     *
+     * ★ 为什么默认关：连进来的人不用过正版验证就能进代理（见 allowOfflineClients），
+     *   公共 WiFi 下等于把入口敞开。需要局域网 / 串流时再去设置里显式打开。
+     */
+    var allowLanClients: Boolean
+        get() = sp.getBoolean("allow_lan_clients", false)
+        set(v) = sp.edit().putBoolean("allow_lan_clients", v).apply()
 
     // ---- 目标 MC 服务器 ----
     var serverHost: String
@@ -257,8 +295,21 @@ object Prefs {
         set(v) = sp.edit().putString("auto_login_cmds", v).apply()
 
     /**
+     * 进服后要发的登录指令，一行一条，密码直接写在里面（`/login 你的密码`）。
+     *
+     * ★ 1.3.3 起取代了「服务器密码 + 指令模板」两个框：
+     *   用户不用再理解 {password} 占位符，看到什么就填什么。
+     *   占位符仍然兼容（老配置、进阶用户），发送前会替换掉。
+     */
+    var loginCommand: String
+        get() = sp.getString("login_cmd_one", "") ?: ""
+        set(v) = sp.edit().putString("login_cmd_one", v.trim()).apply()
+
+    /**
      * 服务器登录密码（离线服进服后 /login 用的那个）。
      * 只存在本机，日志里会被 AutoLogin 打码。
+     *
+     * @deprecated 1.3.3 起不再出现在界面上，仅用于兼容 {password} 占位符和旧配置。
      */
     var serverPassword: String
         get() = sp.getString("server_password", "") ?: ""
@@ -288,4 +339,33 @@ object Prefs {
     var bundledPluginRev: Int
         get() = sp.getInt("bundled_plugin_rev", 0)
         set(v) = sp.edit().putInt("bundled_plugin_rev", v).apply()
+}
+
+/**
+ * 带账号前缀的 SharedPreferences 包装。
+ *
+ * 为什么不在每个 getter 里手写前缀：这里有 80 多个配置项，
+ * 逐个改既容易漏，也会把 `sp.getString("x", d)` 这种写法变得难读。
+ * 包一层之后，`Prefs` 内部的代码行一行都不用动，切账号只改 [Accounts.activeId]。
+ */
+private class Store(private val raw: SharedPreferences) {
+
+    fun k(key: String): String = Accounts.keyPrefix() + key   // 前缀跟 Scope.current() 走
+
+    fun getString(key: String, def: String?): String? = raw.getString(k(key), def)
+    fun getInt(key: String, def: Int): Int = raw.getInt(k(key), def)
+    fun getBoolean(key: String, def: Boolean): Boolean = raw.getBoolean(k(key), def)
+    fun getLong(key: String, def: Long): Long = raw.getLong(k(key), def)
+    fun contains(key: String): Boolean = raw.contains(k(key))
+
+    fun edit(): Ed = Ed(raw.edit(), this)
+
+    class Ed internal constructor(private val e: SharedPreferences.Editor, private val s: Store) {
+        fun putString(key: String, v: String?): Ed { e.putString(s.k(key), v); return this }
+        fun putInt(key: String, v: Int): Ed { e.putInt(s.k(key), v); return this }
+        fun putBoolean(key: String, v: Boolean): Ed { e.putBoolean(s.k(key), v); return this }
+        fun putLong(key: String, v: Long): Ed { e.putLong(s.k(key), v); return this }
+        fun remove(key: String): Ed { e.remove(s.k(key)); return this }
+        fun apply() = e.apply()
+    }
 }

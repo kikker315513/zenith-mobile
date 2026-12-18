@@ -194,5 +194,43 @@ object BotCtlApi {
         } catch (t: Throwable) { Result.failure(t) }
     }
 
+    /**
+     * 取地图原图（字节）。
+     *
+     * ★ 不再让 UI 用裸 URL 直接 GET `/maps/xxx.png`：
+     *   那条路由是插件直接托管的静态文件，谁拿到地址谁都能下（issue #2）。
+     *   这里统一走一次带 Cookie 的请求，插件一旦给 /maps 加上校验，
+     *   我们这边不用再改；同时界面里也不再暴露可直连的地址。
+     */
+    fun fetchMapBytes(name: String): ByteArray? {
+        val b = base()
+        if (b.isEmpty()) return null
+        return try {
+            val conn = URL(b + "/maps/" + URLEncoder.encode(name, "UTF-8")).openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 20000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", UA)
+            if (BotCtlPrefs.cookie.isNotEmpty()) {
+                conn.setRequestProperty("Cookie", BotCtlPrefs.cookie)
+            }
+            conn.inputStream.use { input ->
+                val buf = java.io.ByteArrayOutputStream()
+                val tmp = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(tmp)
+                    if (n <= 0) break
+                    total += n
+                    if (total > 12 * 1024 * 1024) return null   // 单张地图不可能这么大
+                    buf.write(tmp, 0, n)
+                }
+                buf.toByteArray()
+            }
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
     fun mapImageUrl(name: String): String = base() + "/maps/" + URLEncoder.encode(name, "UTF-8")
 }
