@@ -26,7 +26,7 @@ class App : Application() {
         com.zenithmobile.app.ui.theme.ThemeState.sync()
         applyTheme()
         // 系统栏样式由 enableEdgeToEdge + Compose 主题接管，不再逐 Activity 设置
-        Bootstrap.ensureBundledPlugins(this)
+        Bootstrap.ensureBundledPluginsAll(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             val ch = NotificationChannel(
