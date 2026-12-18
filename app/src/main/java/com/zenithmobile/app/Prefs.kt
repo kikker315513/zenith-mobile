@@ -201,6 +201,11 @@ object Prefs {
         set(v) = sp.edit().putString("discord_channel_id", v.trim()).apply()
 
     // ---- 插件系统 ----
+    /** 子账号建号时是否已经自动停用过面板插件（只做一次，之后用户手动改了不再动） */
+    var subPanelOff: Boolean
+        get() = sp.getBoolean("sub_panel_off", false)
+        set(v) = sp.edit().putBoolean("sub_panel_off", v).apply()
+
     var pluginsEnabled: Boolean
         get() = sp.getBoolean("plugins_enabled", true)
         set(v) = sp.edit().putBoolean("plugins_enabled", v).apply()

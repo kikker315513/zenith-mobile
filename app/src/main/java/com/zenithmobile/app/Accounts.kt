@@ -108,12 +108,28 @@ object Accounts {
         active = id
         persist()
 
-        // 新账号的初始配置：端口必须错开，否则两个号同时跑会抢 25565；
-        // 插件默认关掉 —— 面板插件固定起一个 HTTP 服务，多开时端口会撞。
+        // 新账号的初始配置：端口必须错开，否则两个号同时跑会抢 25565。
+        //
+        // ★ 插件要保持开启：血量/坐标/队列/附近玩家都是内置状态桥插件写文件喂给 App 的，
+        //   1.3.4 曾把子账号 pluginsEnabled 整体关掉，结果子账号状态永远空白。
+        //   面板插件 (botctl-panel.jar) 才需要停用 —— 它固定起 8080 HTTP 服务，多开会撞端口。
         Scope.with(id) {
             Prefs.bindPort = freePort()
-            Prefs.pluginsEnabled = false
             Prefs.maxHeapMb = 384
+            runCatching {
+                val pd = java.io.File(ConfigRepo.dir(ctx), "plugins").apply { mkdirs() }
+                // 根目录已经有的插件（状态桥 / 面板）拷一份过来
+                java.io.File(ConfigRepo.root(ctx), "plugins").listFiles()?.forEach { src ->
+                    if (src.isFile && (src.name.endsWith(".jar") || src.name.endsWith(".disabled"))) {
+                        runCatching { src.copyTo(java.io.File(pd, src.name), overwrite = true) }
+                    }
+                }
+                val panel = java.io.File(pd, "botctl-panel.jar")
+                if (panel.exists() && !java.io.File(pd, "botctl-panel.jar.disabled").exists()) {
+                    panel.renameTo(java.io.File(pd, "botctl-panel.jar.disabled"))
+                }
+                Prefs.subPanelOff = true
+            }
         }
         return item
     }

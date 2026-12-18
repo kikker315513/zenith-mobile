@@ -59,6 +59,32 @@ object Bootstrap {
      */
     private const val BUNDLED_REV = 4
 
+    /**
+     * 1.4.2：给所有账号补齐内置插件，并修掉老版本子账号的两个坑：
+     *  - 1.3.4 新建的子账号被整体关了插件（pluginsEnabled=false）→ 恢复，状态桥要跑；
+     *  - 子账号的面板插件停用（固定 8080，多开会抢端口），状态桥保持启用。
+     *
+     * 每个账号只在 Scope 里做一次；subPanelOff 只首次自动停用，之后用户手动改回不再干预。
+     */
+    fun ensureBundledPluginsAll(ctx: Context) {
+        Accounts.list().forEach { a ->
+            Scope.with(a.id) {
+                runCatching { ensureBundledPlugins(ctx) }
+                if (a.id != Accounts.MAIN) {
+                    runCatching {
+                        if (!Prefs.pluginsEnabled) Prefs.pluginsEnabled = true
+                        if (!Prefs.subPanelOff) {
+                            val pd = Plugins.dir(ctx)
+                            val panel = File(pd, "botctl-panel.jar")
+                            if (panel.exists()) panel.renameTo(File(pd, "botctl-panel.jar.disabled"))
+                            Prefs.subPanelOff = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun ensureBundledPlugins(ctx: Context) {
         runCatching {
             val dir = Plugins.dir(ctx)
