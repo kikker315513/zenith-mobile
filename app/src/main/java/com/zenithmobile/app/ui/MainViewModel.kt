@@ -174,6 +174,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ================= 生命周期 =================
 
     fun onResume() {
+        Watcher.setUiVisible(true)
         resumeTicker()
         refresh()
         Alerts.last?.let { promptDeviceCode(it) }
@@ -181,6 +182,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onPause() {
+        Watcher.setUiVisible(false)
         tickerJob?.cancel()
         tickerJob = null
     }

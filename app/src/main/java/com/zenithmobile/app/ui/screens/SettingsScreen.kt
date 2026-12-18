@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenithmobile.app.AccountSwitch
+import com.zenithmobile.app.Accounts
 import com.zenithmobile.app.AutoLogin
 import com.zenithmobile.app.Bootstrap
 import com.zenithmobile.app.ConfigRepo
@@ -44,6 +46,7 @@ import com.zenithmobile.app.NetInfo
 import com.zenithmobile.app.Prefs
 import com.zenithmobile.app.ProxyRunner
 import com.zenithmobile.app.ProxyService
+import com.zenithmobile.app.Scope
 import com.zenithmobile.app.ui.MainViewModel
 import com.zenithmobile.app.ui.UiDialog
 import com.zenithmobile.app.ui.components.CardTitle
@@ -72,6 +75,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
     var host by remember { mutableStateOf(Prefs.serverHost) }
     var port by remember { mutableStateOf(Prefs.serverPort.toString()) }
     var bindPort by remember { mutableStateOf(Prefs.bindPort.toString()) }
+    var allowLan by remember { mutableStateOf(Prefs.allowLanClients) }
     var allowOffline by remember { mutableStateOf(Prefs.allowOfflineClients) }
     var versionIdx by remember { mutableStateOf(McVersions.indexOf(Prefs.targetVersion)) }
     var versionExpanded by remember { mutableStateOf(false) }
@@ -82,8 +86,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         mutableStateOf(ACCOUNT_TYPES.indexOfFirst { it.first == Prefs.accountType }.coerceAtLeast(0))
     }
     var username by remember { mutableStateOf(Prefs.username) }
-    var password by remember { mutableStateOf(Prefs.serverPassword) }
-    var loginTpl by remember { mutableStateOf(Prefs.loginCmdTemplate) }
+    var loginCmd by remember { mutableStateOf(Prefs.loginCommand) }
     var autoLoginOn by remember { mutableStateOf(Prefs.autoLoginEnabled) }
     var offlineCompat by remember { mutableStateOf(Prefs.offlineCompat) }
     var autoConnect by remember { mutableStateOf(Prefs.autoConnect) }
@@ -95,8 +98,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
 
     // ---- 未保存检测：把所有表单值拍成快照比对 ----
     fun snapshot(): String = listOf(
-        host, port, bindPort, allowOffline, versionIdx, autoProto, protoText,
-        disableOn2b2t, accountIdx, username, password, loginTpl, autoLoginOn,
+        host, port, bindPort, allowLan, allowOffline, versionIdx, autoProto, protoText,
+        disableOn2b2t, accountIdx, username, loginCmd, autoLoginOn,
         offlineCompat, autoConnect, heap, keepAwake, channelIdx
     ).joinToString("\u0001")
     var savedSnap by remember { mutableStateOf(snapshot()) }
@@ -168,6 +171,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         Prefs.serverHost = host.trim()
         Prefs.serverPort = p
         Prefs.bindPort = bp
+        Prefs.allowLanClients = allowLan
         Prefs.targetVersion = version
         Prefs.autoProtocol = autoProto
         Prefs.protocolVersion = proto ?: McVersions.protocolOf(version) ?: 769
@@ -180,9 +184,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         if (accountTypeChanged) com.zenithmobile.app.LoginIssues.clear()
         Prefs.offlineCompat = offlineCompat
         Prefs.username = username.trim()
-        Prefs.serverPassword = password
-        Prefs.loginCmdTemplate = loginTpl.trim()
-        val tplEmpty = loginTpl.isBlank()
+        Prefs.loginCommand = loginCmd.trim()
+        val tplEmpty = loginCmd.isBlank()
         Prefs.autoLoginEnabled = autoLoginOn && !tplEmpty
         Prefs.maxHeapMb = hp
         Prefs.keepAwake = keepAwake
@@ -193,8 +196,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
 
         var note = ""
         if (autoLoginOn && tplEmpty) note = "；登录指令是空的，已关掉自动登录"
-        else if (autoLoginOn && password.isEmpty() && loginTpl.contains("{password}"))
-            note = "；密码没填，{password} 那条会被跳过"
+        else if (autoLoginOn && loginCmd.contains("你的密码"))
+            note = "；指令里还是「你的密码」，记得换成真实密码"
         savedNote = note
 
         val text = ConfigRepo.apply(ctx)
@@ -245,6 +248,140 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         Dim("改完点底部「保存并应用」，运行中会提示重启", Modifier.padding(top = 2.dp))
 
         Spacer(Modifier.height(16.dp))
+        // ---- 多账号 ----
+        ZenithCard {
+            // 读变更计数 + 每秒重算一次运行状态：进程状态不在 Compose 的 State 里
+            val rev = Accounts.rev
+            var tick by remember { mutableStateOf(0) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(1000)
+                    tick++
+                }
+            }
+            var showNew by remember { mutableStateOf(false) }
+            var showDel by remember { mutableStateOf(false) }
+            var newName by remember { mutableStateOf("") }
+
+            val runningCount = Accounts.list().count { ProxyRunner.isRunning(it.id) }
+
+            CardTitle("账号（可同时运行）")
+            Spacer(Modifier.height(6.dp))
+            Dim(
+                "每个账号一套独立配置和目录，端口自动错开，可同时挂着。\n" +
+                    "插件（面板）默认只给主账号开：面板是固定端口的 HTTP 服务，多开会打架。"
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Accounts.list().forEach { a ->
+                val running = ProxyRunner.isRunning(a.id)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            a.label + if (Accounts.activeId == a.id) "  · 查看中" else "",
+                            fontSize = 13.sp,
+                            fontWeight = if (Accounts.activeId == a.id)
+                                androidx.compose.ui.text.font.FontWeight.SemiBold
+                            else androidx.compose.ui.text.font.FontWeight.Normal
+                        )
+                        Text(
+                            if (running) "运行中 · 端口 ${Scope.with(a.id) { Prefs.bindPort }}" else "已停止",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (Accounts.activeId != a.id) {
+                        TextButton(onClick = { AccountSwitch.switchTo(ctx, a.id) }) {
+                            Text("查看", fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (running) ProxyService.stopOne(ctx, a.id)
+                            else ProxyService.startOne(ctx, a.id)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp)
+                    ) {
+                        Text(if (running) "停止" else "启动", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { ProxyService.start(ctx); vm.toast("正在启动全部账号…") },
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) { Text(if (runningCount > 1) "全部重启" else "全部启动", fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = { ProxyService.stop(ctx); vm.toast("正在停止全部账号…") },
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) { Text("全部停止", fontSize = 12.sp) }
+                OutlinedButton(
+                    onClick = { newName = "账号 ${Accounts.list().size + 1}"; showNew = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp)
+                ) { Text("＋ 新建", fontSize = 12.sp) }
+            }
+            if (!Accounts.isMain()) {
+                TextButton(onClick = { showDel = true }) {
+                    Text("删除「${Accounts.activeItem().label}」", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+
+            if (showNew) {
+                AlertDialog(
+                    onDismissRequest = { showNew = false },
+                    title = { Text("新建账号") },
+                    text = {
+                        Column {
+                            Text("填个名字，端口会自动错开；服务器和账号在切过去之后各自设。", fontSize = 13.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Field("名字", newName, { newName = it })
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val item = Accounts.create(ctx, newName.trim())
+                            showNew = false
+                            AccountSwitch.switchTo(ctx, item.id)
+                            vm.toast("已创建「${item.label}」")
+                        }) { Text("创建并切换") }
+                    },
+                    dismissButton = { TextButton(onClick = { showNew = false }) { Text("取消") } }
+                )
+            }
+
+            if (showDel) {
+                AlertDialog(
+                    onDismissRequest = { showDel = false },
+                    title = { Text("删除账号") },
+                    text = { Text("「${Accounts.activeItem().label}」的配置和日志目录都会被删除，切回默认账号。不可恢复。", fontSize = 13.sp) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val id = Accounts.activeId
+                            showDel = false
+                            runCatching { ProxyRunner.engine(id).killNow() }
+                            AccountSwitch.switchTo(ctx, Accounts.MAIN)
+                            Thread({
+                                runCatching { Thread.sleep(1200) }
+                                runCatching {
+                                    val d = java.io.File(java.io.File(ConfigRepo.root(ctx), "accounts"), id)
+                                    d.deleteRecursively()
+                                }
+                                Accounts.remove(id)
+                            }, "account-del").apply { isDaemon = true }.start()
+                            vm.toast("已删除，回到默认账号")
+                        }) { Text("删除") }
+                    },
+                    dismissButton = { TextButton(onClick = { showDel = false }) { Text("取消") } }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         // ---- 目标服务器 ----
         ZenithCard {
             CardTitle("目标服务器")
@@ -271,6 +408,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Field("监听端口", bindPort, { bindPort = it }, number = true)
             Spacer(Modifier.height(8.dp))
+            SwitchRow("允许局域网 / 热点 / VPN 连进来", allowLan, { allowLan = it })
+            Spacer(Modifier.height(8.dp))
             // ★ 原来是一整块 Monospace 文本，靠空格对齐、也没法单独复制某一行。
             //   现在拆成一行一个组件：对齐靠布局不靠空格，每行都能长按复制。
             NetHintPanel(
@@ -280,7 +419,10 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                 activeIface = activeIface
             )
             Spacer(Modifier.height(8.dp))
-            Dim("同一 WiFi 下的电脑 / 平板，或者连了同一个 VPN（ZeroTier、Tailscale、热点）的设备，都能用这台手机的内网地址加端口连进来，不用再改别的设置。")
+            Dim(
+                if (allowLan) "现在代理监听 0.0.0.0：同 WiFi / 热点 / VPN 的其它设备能用上面地址连进来。公共 WiFi 下建议关掉。"
+                else "默认只监听 127.0.0.1，只有这台手机自己能连。要让电脑 / 平板 / VPN 连进来，打开上面「允许局域网」开关（别在公共 WiFi 下开）。"
+            )
             SwitchRow(
                 "允许离线客户端连进来（关掉本机正版验证）", allowOffline,
                 { allowOffline = it }
@@ -391,8 +533,9 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                         selected = accountIdx == i,
                         onClick = {
                             accountIdx = i
-                            if (ACCOUNT_TYPES[i].first.equals("offline", true) && loginTpl.isEmpty())
-                                loginTpl = "/login {password}"
+                            // 切到离线账号而指令还是空的：先垫一句现成的，省得用户不知道要填什么
+                            if (ACCOUNT_TYPES[i].first.equals("offline", true) && loginCmd.isEmpty())
+                                loginCmd = "/login 你的密码"
                         },
                         label = { Text(label, fontSize = 12.sp, maxLines = 1) }
                     )
@@ -402,19 +545,15 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Spacer(Modifier.height(6.dp))
             Field("游戏 ID（正版可留空，登录时自动填）", username, { username = it })
             Spacer(Modifier.height(6.dp))
-            Field("服务器密码（/login 后面那个，可留空）", password, { password = it }, password = true)
-            Spacer(Modifier.height(12.dp))
-            Text("进服自动登录指令", fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Field("/login {password}", loginTpl, { loginTpl = it }, mono = true, singleLine = true, minLines = 1)
+            Field("登录指令（密码直接写进去，一行一条）", loginCmd, { loginCmd = it }, mono = true, singleLine = false, minLines = 2)
             Spacer(Modifier.height(6.dp))
             // 6 个快捷指令：固定 3 列网格铺满，避免换行后一行留空
             Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "/login" to "/login {password}",
-                    "/l" to "/l {password}",
-                    "/register" to "/register {password} {password}",
-                    "先注册再登录" to "/login {password}\n/register {password} {password}",
+                    "/login" to "/login 你的密码",
+                    "/l" to "/l 你的密码",
+                    "/register" to "/register 你的密码 你的密码",
+                    "先注册再登录" to "/login 你的密码\n/register 你的密码 你的密码",
                     "其他 / 自定义" to "",
                     "不要自动登录" to ""
                 ).chunked(3).forEach { row ->
@@ -422,16 +561,16 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
                     ) {
-                        row.forEach { (label, tpl) ->
+                        row.forEach { (label, cmd) ->
                             OutlinedButton(
                                 onClick = {
                                     if (label == "其他 / 自定义") {
-                                        loginTpl = ""
-                                        vm.toast("直接在框里写你的登录指令，{password} 会替换成上面的密码")
+                                        loginCmd = ""
+                                        vm.toast("直接写整句，比如 /login abc123")
                                     } else if (label == "不要自动登录") {
-                                        loginTpl = ""
+                                        loginCmd = ""
                                         autoLoginOn = false
-                                    } else loginTpl = tpl
+                                    } else loginCmd = cmd
                                 },
                                 modifier = Modifier.weight(1f).height(38.dp),
                                 shape = MaterialTheme.shapes.medium,
@@ -448,7 +587,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                     }
                 }
             }
-            Dim("{password} 会替换成上面的服务器密码，{user} 会替换成游戏 ID。", Modifier.padding(top = 4.dp))
+            Dim("把「你的密码」换成真实密码。一行一条，按顺序发；开头是 / 就按指令发，否则当聊天发。日志里 /login 后面的内容会显示成 ****。", Modifier.padding(top = 4.dp))
             SwitchRow("进服后自动发送（真正站进服务器之后才发，排队时不发）", autoLoginOn, { autoLoginOn = it })
             if (ACCOUNT_TYPES[accountIdx].first.equals("offline", true)) {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
@@ -456,6 +595,36 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                 Dim("有的服务器同时开了正版验证和离线登录。打开这个，代理会用「离线兼容」的方式握手：正版账号照样能进，离线账号也不会被踢。只对「offline」账号类型生效。")
             }
             SwitchRow("启动后自动连接服务器 (autoConnect)", autoConnect, { autoConnect = it })
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            Spacer(Modifier.height(12.dp))
+            ZenithCard {
+                CardTitle("Android 12+ 后台子进程限制")
+                Spacer(Modifier.height(6.dp))
+                Dim("系统会悄悄杀掉 App 派生的子进程（代理的 java 就是其中之一），这是「保活开了还是掉」最常见的原因。\n连一次电脑，执行下面两条 ADB 命令即可关掉（重启后仍有效，系统大版本更新后可能要重做）：")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "adb shell device_config put activity_manager max_phantom_processes 2147483647\n" +
+                        "adb shell settings put global settings_enable_monitor_phantom_procs false",
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                    runCatching {
+                        cm.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                "adb",
+                                "adb shell device_config put activity_manager max_phantom_processes 2147483647\n" +
+                                    "adb shell settings put global settings_enable_monitor_phantom_procs false"
+                            )
+                        )
+                    }
+                    vm.toast("已复制两条 ADB 命令")
+                }) { Text("复制 ADB 命令", fontSize = 12.sp) }
+            }
         }
 
         Spacer(Modifier.height(12.dp))

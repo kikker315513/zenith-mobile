@@ -4,218 +4,339 @@ import android.content.Context
 import java.io.BufferedWriter
 import java.io.File
 import java.io.OutputStreamWriter
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * ZenithProxy 进程的完整生命周期。进程用内嵌 JRE 启动，
- * stdout/stderr 合并后进 LogBus，stdin 保持打开以便在 App 里敲命令。
+ * 代理进程。
+ *
+ * 1.3.4 起支持多账号同时运行：一个账号 = 一个 JVM 进程 + 一个工作目录 + 一个监听端口。
+ *
+ * 结构上拆成两层：
+ *  - [Engine]：单个账号的进程实体（进程、stdin、状态）；
+ *  - 本对象：实例表 + 兼容层。所有旧的 `ProxyRunner.isAlive` / `state` / `command`
+ *    现在都落到「当前作用域里那个账号」（[Scope.current]，默认是正在查看的账号），
+ *    所以 UI、ServerChat、AutoLogin 这些调用点一行都不用改；
+ *    后台泵输出、采样这些多实例并行的线程，进来先 `Scope.with(id) { … }` 就各归各的。
  */
 object ProxyRunner {
 
     enum class State { STOPPED, STARTING, RUNNING, STOPPING }
 
-    @Volatile
-    var state: State = State.STOPPED
-        private set
-
-    @Volatile
-    var startedAt: Long = 0L
-        private set
-
-    @Volatile
-    var pid: Int = -1
-        private set
-
-    @Volatile
-    var exitCode: Int? = null
-        private set
-
-    private var process: Process? = null
-    private var stdin: BufferedWriter? = null
+    private val engines = ConcurrentHashMap<String, Engine>()
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
-    val isAlive: Boolean get() = process?.isAlive == true
+    fun engine(id: String = Scope.current()): Engine = engines.getOrPut(id) { Engine(id) }
+
+    fun all(): List<Engine> = engines.values.toList()
+
+    fun isRunning(id: String): Boolean = engine(id).isAlive
+
+    fun runningIds(): List<String> = engines.filterValues { it.isAlive }.keys.toList()
+
+    fun anyAlive(): Boolean = engines.values.any { it.isAlive }
 
     fun addListener(l: () -> Unit) = listeners.add(l)
     fun removeListener(l: () -> Unit) = listeners.remove(l)
-    private fun notifyChanged() = listeners.toList().forEach { runCatching { it() } }
+    internal fun notifyChanged() = listeners.toList().forEach { runCatching { it() } }
 
-    fun start(ctx: Context): Result<Unit> {
-        if (isAlive) return Result.failure(IllegalStateException("已经在运行"))
-        if (!RuntimeManager.isInstalled(ctx)) {
-            return Result.failure(IllegalStateException("运行环境还没装好"))
-        }
-        if (!ConfigRepo.jarFile(ctx).exists()) {
-            return Result.failure(IllegalStateException("ZenithProxy.jar 不存在，请重新安装"))
-        }
+    // ---------------- 兼容层：都作用于 Scope.current() ----------------
 
-        return try {
-            ConfigRepo.apply(ctx)
-            val logDir = File(ConfigRepo.dir(ctx), "log")
-            if (!logDir.exists()) logDir.mkdirs()
+    val state: State get() = engine().state
+    val isAlive: Boolean get() = engine().isAlive
+    val startedAt: Long get() = engine().startedAt
+    val pid: Int get() = engine().pid
+    val exitCode: Int? get() = engine().exitCode
 
-            val cmd = buildCommand(ctx)
-            LogBus.append("[系统] " + cmd.joinToString(" ") { if (it.contains(" ")) "\"$it\"" else it })
+    fun start(ctx: Context): Result<Unit> = engine().start(ctx)
 
-            state = State.STARTING
-            exitCode = null
-            notifyChanged()
+    fun stop() = engine().stop()
 
-            val pb = ProcessBuilder(cmd)
-                .directory(ConfigRepo.dir(ctx))
-                .redirectErrorStream(true)
-            // 内嵌 JRE 的 .so 在 lib / lib/server 下，必须显式告诉 linker 去哪找
-            val libDir = File(RuntimeManager.jreDir(ctx), "lib")
-            val env = pb.environment()
-            env["LD_LIBRARY_PATH"] = "${libDir.absolutePath}:${File(libDir, "server").absolutePath}"
-            env["JAVA_HOME"] = RuntimeManager.jreDir(ctx).absolutePath
-            val p = pb.start()
-            process = p
-            pid = pidOf(p)
-            startedAt = System.currentTimeMillis()
+    fun command(line: String, quiet: Boolean = false): Boolean = engine().command(line, quiet)
 
-            stdin = BufferedWriter(OutputStreamWriter(p.outputStream, Charsets.UTF_8))
+    fun killNow() = engine().killNow()
 
-            Thread({ pumpOutput(ctx, p) }, "zenith-stdout").apply { isDaemon = true }.start()
-            Thread({ watchExit(p) }, "zenith-wait").apply { isDaemon = true }.start()
-
-            Result.success(Unit)
-        } catch (t: Throwable) {
-            state = State.STOPPED
-            notifyChanged()
-            Result.failure(t)
-        }
+    fun ensurePid() {
+        engines.values.forEach { it.ensurePid() }
     }
 
-    private fun buildCommand(ctx: Context): List<String> {
-        val cache = File(ctx.cacheDir, "zenith-tmp").apply { mkdirs() }
-        return listOf(
-            RuntimeManager.javaBin(ctx).absolutePath,
-            "-Xms64m",
-            "-Xmx${Prefs.maxHeapMb.coerceIn(192, 2048)}m",
-            "-XX:+UseSerialGC",
-            "-XX:MaxMetaspaceSize=192m",
-            "-XX:+ExitOnOutOfMemoryError",
-            "-Dfile.encoding=UTF-8",
-            "-Djava.io.tmpdir=${cache.absolutePath}",
-            "-Djava.awt.headless=true",
-            "-Djline.terminal=dumb",
-            "-Dorg.jline.terminal.dumb=true",
-            "-Dio.netty.transport.noNative=true"
-        ) + RuntimeManager.jreArgs(ctx) + listOf(
-            "-jar",
-            ConfigRepo.jarFile(ctx).absolutePath
-        )
+    /** 启动表里所有账号；返回成功启动的数量 */
+    fun startAll(ctx: Context): Int {
+        var ok = 0
+        Accounts.list().forEach { a ->
+            val r = engine(a.id).start(ctx)
+            if (r.isSuccess) ok++
+        }
+        return ok
     }
 
-    private fun pumpOutput(ctx: Context, p: Process) {
-        try {
-            p.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                reader.lineSequence().forEach { raw ->
-                    val line = stripAnsi(raw)
-                    if (line.isNotBlank()) LogBus.append(line)
-                    // 登录验证码 / 上下线 / 排队：抓出来弹提示、推送到 QQ / Discord
-                    runCatching { Alerts.scan(ctx, line) }
-                    runCatching { Notify.scan(ctx, line) }
-                    // "离线账号进正版服" 这类失败原因要翻译成人话
-                    runCatching { LoginIssues.scan(ctx, line) }
-                    if (line.contains("ZenithProxy started!")) {
-                        state = State.RUNNING
-                        notifyChanged()
-                    }
+    fun stopAll() {
+        engines.values.forEach { runCatching { it.stop() } }
+    }
+
+    /** 单账号的进程实体 */
+    class Engine(val accountId: String) {
+
+        @Volatile
+        var state: State = State.STOPPED
+            private set
+
+        @Volatile
+        var startedAt: Long = 0L
+            private set
+
+        @Volatile
+        var pid: Int = -1
+            private set
+
+        @Volatile
+        var exitCode: Int? = null
+            private set
+
+        @Volatile
+        var lastError: String? = null
+            private set
+
+        private var process: Process? = null
+        private var stdin: BufferedWriter? = null
+
+        val isAlive: Boolean get() = process?.isAlive == true
+
+        fun start(ctx: Context): Result<Unit> {
+            if (isAlive) return Result.failure(IllegalStateException("这个账号已经在运行"))
+
+            // ★ 端口冲突要在起进程之前挡住：两个账号都用 25565 时，
+            //   第二个 JVM 会 bind 失败然后自己退出，日志里只有一堆看不懂的报错。
+            val port = Scope.with(accountId) { Prefs.bindPort }
+            val clash = engines.values.firstOrNull {
+                it !== this && it.isAlive && Scope.with(it.accountId) { Prefs.bindPort } == port
+            }
+            if (clash != null) {
+                val name = Accounts.labelOf(clash.accountId)
+                return Result.failure(IllegalStateException("端口 $port 正被「$name」占用，先停掉它或改端口"))
+            }
+
+            if (!RuntimeManager.isInstalled(ctx)) {
+                return Result.failure(IllegalStateException("运行环境还没装好"))
+            }
+            if (!ConfigRepo.jarFile(ctx).exists()) {
+                return Result.failure(IllegalStateException("ZenithProxy.jar 不存在，请重新安装"))
+            }
+
+            return Scope.with(accountId) {
+                try {
+                    ConfigRepo.apply(ctx)
+                    val dir = ConfigRepo.dir(ctx)
+                    val logDir = File(dir, "log")
+                    if (!logDir.exists()) logDir.mkdirs()
+
+                    val cmd = buildCommand(ctx)
+                    LogBus.append("[系统] " + cmd.joinToString(" ") { if (it.contains(" ")) "\"$it\"" else it })
+
+                    state = State.STARTING
+                    exitCode = null
+                    lastError = null
+                    notifyChanged()
+
+                    val pb = ProcessBuilder(cmd)
+                        .directory(dir)
+                        .redirectErrorStream(true)
+                    val libDir = File(RuntimeManager.jreDir(ctx), "lib")
+                    val env = pb.environment()
+                    env["LD_LIBRARY_PATH"] = "${libDir.absolutePath}:${File(libDir, "server").absolutePath}"
+                    env["JAVA_HOME"] = RuntimeManager.jreDir(ctx).absolutePath
+                    val p = pb.start()
+                    process = p
+                    pid = pidOf(ctx, p)
+                    startedAt = System.currentTimeMillis()
+                    stdin = BufferedWriter(OutputStreamWriter(p.outputStream, Charsets.UTF_8))
+
+                    Thread({ Scope.with(accountId) { pumpOutput(ctx, p) } }, "zenith-out-$accountId")
+                        .apply { isDaemon = true }.start()
+                    Thread({ Scope.with(accountId) { watchExit(ctx, p) } }, "zenith-wait-$accountId")
+                        .apply { isDaemon = true }.start()
+
+                    Result.success(Unit)
+                } catch (t: Throwable) {
+                    state = State.STOPPED
+                    lastError = t.message
+                    notifyChanged()
+                    Result.failure(t)
                 }
             }
-        } catch (_: Throwable) {
         }
-    }
 
-    private fun watchExit(p: Process) {
-        val code = runCatching { p.waitFor() }.getOrDefault(-999)
-        exitCode = code
-        state = State.STOPPED
-        pid = -1
-        process = null
-        runCatching { stdin?.close() }
-        stdin = null
-        LogBus.append("[系统] 进程已退出（exit=$code）")
-        notifyChanged()
-        ProxyService.onRunnerExit(App.instance)
-    }
+        private fun buildCommand(ctx: Context): List<String> {
+            val cache = File(ctx.cacheDir, "zenith-tmp-$accountId").apply { mkdirs() }
+            return listOf(
+                RuntimeManager.javaBin(ctx).absolutePath,
+                // 堆起始给小一点：手机内存紧张，起得也快；上限仍由用户设
+                "-Xms32m",
+                "-Xmx${effectiveHeapMb(ctx, Prefs.maxHeapMb)}m",
+                // 代理会开几十个线程，默认 1MB 栈太奢侈，512k 足够（线程里都是浅调用）
+                "-Xss512k",
+                // SerialGC：单核小堆比 G1 省内存也省电，官方 launcher 也是这个选择
+                "-XX:+UseSerialGC",
+                "-XX:MaxMetaspaceSize=192m",
+                "-XX:+ExitOnOutOfMemoryError",
+                "-Dfile.encoding=UTF-8",
+                "-Djava.io.tmpdir=${cache.absolutePath}",
+                "-Djava.awt.headless=true",
+                "-Djline.terminal=dumb",
+                "-Dorg.jline.terminal.dumb=true",
+                "-Dio.netty.transport.noNative=true",
+                // ★ 给每个实例打个记号：/proc 里靠它把 pid 认回来
+                //   （多开时 jar 路径是同一个，不能再拿命令行里有没有 jar 来判断）
+                "-Dzenith.account=$accountId"
+            ) + RuntimeManager.jreArgs(ctx) + listOf(
+                "-jar",
+                ConfigRepo.jarFile(ctx).absolutePath
+            )
+        }
 
-    fun stop() {
-        val p = process ?: return
-        if (!p.isAlive) return
-        state = State.STOPPING
-        notifyChanged()
-        runCatching { command("stop") }
-        Thread {
-            runCatching { p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS) }
-            if (p.isAlive) {
-                runCatching { p.destroy() }
-                runCatching { p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) }
+        private fun pumpOutput(ctx: Context, p: Process) {
+            try {
+                p.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    reader.lineSequence().forEach { raw ->
+                        val line = stripAnsi(raw)
+                        if (line.isNotBlank()) LogBus.append(line, accountId)
+                        // 登录验证码 / 上下线 / 排队：抓出来弹提示、推送到 QQ / Discord
+                        runCatching { Alerts.scan(ctx, line) }
+                        runCatching { Notify.scan(ctx, line) }
+                        // "离线账号进正版服" 这类失败原因要翻译成人话
+                        runCatching { LoginIssues.scan(ctx, line) }
+                        if (line.contains("ZenithProxy started!")) {
+                            state = State.RUNNING
+                            notifyChanged()
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
             }
-            if (p.isAlive) runCatching { p.destroyForcibly() }
-        }.apply { isDaemon = true }.start()
+        }
+
+        private fun watchExit(ctx: Context, p: Process) {
+            val code = runCatching { p.waitFor() }.getOrDefault(-999)
+            exitCode = code
+            state = State.STOPPED
+            pid = -1
+            process = null
+            runCatching { stdin?.close() }
+            stdin = null
+            LogBus.append("[系统] 进程已退出（exit=$code）", accountId)
+            notifyChanged()
+            // 别的账号还活着就别动服务，最后一个退出了才让服务收尾（保活靠它）
+            if (!anyAlive()) ProxyService.onRunnerExit(App.instance)
+        }
+
+        fun stop() {
+            val p = process ?: return
+            if (!p.isAlive) return
+            state = State.STOPPING
+            notifyChanged()
+            runCatching { command("stop") }
+            Thread {
+                runCatching { p.waitFor(6, java.util.concurrent.TimeUnit.SECONDS) }
+                if (p.isAlive) {
+                    runCatching { p.destroy() }
+                    runCatching { p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) }
+                }
+                if (p.isAlive) runCatching { p.destroyForcibly() }
+            }.apply { isDaemon = true }.start()
+        }
+
+        /**
+         * 向代理终端发送一行命令（等价于官方 launcher 里的输入）。
+         *
+         * quiet = true 时不回显到日志 —— 发 /login 密码走的就是这条路，
+         * 不然密码会明文躺在控制台里，截图发群里就漏了。
+         */
+        fun command(line: String, quiet: Boolean = false): Boolean {
+            val w = stdin ?: return false
+            return try {
+                w.write(line)
+                w.newLine()
+                w.flush()
+                if (!quiet) LogBus.append("> $line", accountId)
+                true
+            } catch (t: Throwable) {
+                LogBus.append("[系统] 命令发送失败: ${t.message}", accountId)
+                false
+            }
+        }
+
+        fun killNow() {
+            runCatching { process?.destroyForcibly() }
+        }
+
+        fun ensurePid() {
+            if (pid > 0 || !isAlive) return
+            val p = findChildPid(accountId)
+            if (p > 0) pid = p
+        }
+
+        private fun pidOf(ctx: Context, p: Process): Int {
+            runCatching {
+                val m = p.javaClass.getMethod("pid")
+                (m.invoke(p) as Number).toInt()
+            }.getOrNull()?.let { if (it > 0) return it }
+            return findChildPid(accountId)
+        }
     }
 
     /**
-     * 向代理终端发送一行命令（等价于官方 launcher 里的输入）。
-     *
-     * quiet = true 时不回显到日志 —— 发 /login 密码走的就是这条路，
-     * 不然密码会明文躺在控制台里，截图发群里就漏了。
+     * 按设备内存给堆设上限：总内存的 1/4，夹在 192~2048 MB，再和用户设置取小。
+     * 12G 机器上还是用户设多少就是多少；4G 老机器上不会被 2G 的堆拖死。
      */
-    fun command(line: String, quiet: Boolean = false): Boolean {
-        val w = stdin ?: return false
-        return try {
-            w.write(line)
-            w.newLine()
-            w.flush()
-            if (!quiet) LogBus.append("> $line")
-            true
-        } catch (t: Throwable) {
-            LogBus.append("[系统] 命令发送失败: ${t.message}")
-            false
-        }
+    fun effectiveHeapMb(ctx: Context, wanted: Int): Int {
+        val totalMb = runCatching {
+            val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            (mi.totalMem / 1048576L).toInt()
+        }.getOrDefault(4096)
+        val cap = (totalMb / 4).coerceIn(192, 2048)
+        return minOf(wanted.coerceIn(192, 2048), cap)
     }
 
-    fun killNow() {
-        runCatching { process?.destroyForcibly() }
+    /**
+     * 清理"孤儿进程"：App 进程被系统杀掉后，它拉起来的 java 往往还活着，
+     * 占着端口和内存，下次启动就会 bind 失败。启动前扫一遍 /proc，
+     * 凡命令行里有我们 jar 路径、但不属于当前引擎的，一律 kill。
+     */
+    fun sweepOrphans(ctx: Context): Int {
+        val alive = engines.values.filter { it.isAlive }.map { it.pid }.filter { it > 0 }.toSet()
+        val self = android.os.Process.myPid()
+        val jar = runCatching { ConfigRepo.jarFile(ctx).absolutePath }.getOrNull() ?: return 0
+        var killed = 0
+        val dirs = runCatching { File("/proc").list() }.getOrNull() ?: return 0
+        for (name in dirs) {
+            if (name.isEmpty() || !name.all { it.isDigit() }) continue
+            val pid = name.toInt()
+            if (pid == self || pid in alive) continue
+            val cmd = runCatching {
+                File("/proc/$name/cmdline").readBytes().toString(Charsets.UTF_8).replace('\u0000', ' ')
+            }.getOrNull() ?: continue
+            if (!cmd.contains(jar) || !cmd.contains("zenith.account=")) continue
+            runCatching { android.os.Process.killProcess(pid) }
+            killed++
+        }
+        if (killed > 0) LogBus.append("[系统] 清理了 $killed 个上次残留的代理进程")
+        return killed
     }
 
     private fun stripAnsi(s: String): String =
         s.replace(Regex("\u001B\\[[;\\d]*[ -/]*[@-~]"), "").replace(Regex("\u001B\\][^\u0007]*\u0007"), "")
 
-    /** Process.pid() 在部分 android.jar / Kotlin 组合下解析不到，用反射兜底 */
-    private fun pidOf(p: Process): Int {
-        runCatching {
-            val m = p.javaClass.getMethod("pid")
-            (m.invoke(p) as Number).toInt()
-        }.getOrNull()?.let { if (it > 0) return it }
-
-        runCatching {
-            var c: Class<*>? = p.javaClass
-            while (c != null) {
-                val f = runCatching { c!!.getDeclaredField("pid") }.getOrNull()
-                if (f != null) {
-                    f.isAccessible = true
-                    val v = (f.get(p) as Number).toInt()
-                    if (v > 0) return v
-                }
-                c = c!!.superclass
-            }
-        }
-
-        // 最后一招：直接问内核——同 UID 的子进程 cmdline 里一定有 jar 路径
-        return findChildPid()
-    }
-
     /**
-     * 扫 /proc 找我们的 java 子进程。hidepid 只挡别的 UID，
-     * 自己拉起来的进程（同 UID）是能看到的，所以这条路比反射稳。
+     * 扫 /proc 找某个账号的 java 子进程。
+     *
+     * 多开时所有实例跑的是同一个 jar，没法再用「cmdline 里有没有 jar」区分，
+     * 所以启动参数里加了 `-Dzenith.account=<id>`，这里按它认人。
      */
-    fun findChildPid(): Int {
+    fun findChildPid(accountId: String): Int {
         val self = android.os.Process.myPid()
-        val jar = runCatching { ConfigRepo.jarFile(App.instance).absolutePath }.getOrNull()
+        val mark = "zenith.account=$accountId"
         val dirs = runCatching { File("/proc").list() }.getOrNull() ?: return -1
         for (name in dirs) {
             if (name.isEmpty() || !name.all { it.isDigit() }) continue
@@ -226,16 +347,8 @@ object ProxyRunner {
                     .toString(Charsets.UTF_8).replace('\u0000', ' ')
             }.getOrNull() ?: continue
             if (cmd.isBlank()) continue
-            if (jar != null && cmd.contains(jar)) return cand
-            if (cmd.contains("ZenithProxy.jar")) return cand
+            if (cmd.contains(mark)) return cand
         }
         return -1
-    }
-
-    /** pid 丢过（反射失败）时补一次，Stats 会在采样前调用 */
-    fun ensurePid() {
-        if (pid > 0 || !isAlive) return
-        val p = findChildPid()
-        if (p > 0) pid = p
     }
 }

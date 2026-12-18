@@ -56,7 +56,7 @@ object MapImages {
 
     /** 每个进程内缓存已解码的位图，翻列表时不重复下载解码 */
     private val cache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 12
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 4
     }
 
     @Synchronized
@@ -67,27 +67,27 @@ object MapImages {
         cache[url] = bmp
     }
 
-    /** 下载并解码。失败返回 null，不抛给 UI。 */
-    suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        cached(url)?.let { return@withContext it }
+    /**
+     * 按文件名取图并解码。失败返回 null，不抛给 UI。
+     *
+     * ★ 走 BotCtlApi.fetchMapBytes（带 Cookie），不用裸 URL：
+     *   面板的 /maps 是静态路由，裸 URL 等于把图片公开给同网段任何人（issue #2）。
+     */
+    suspend fun load(name: String): Bitmap? = withContext(Dispatchers.IO) {
+        cached(name)?.let { return@withContext it }
         try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 8_000
-            conn.readTimeout = 15_000
-            conn.instanceFollowRedirects = true
-            conn.inputStream.use { input ->
-                val bytes = input.readBytes()
-                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bytes.size) }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { put(url, it) }
-            }
+            val bytes = BotCtlApi.fetchMapBytes(name) ?: return@withContext null
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bytes.size) }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { put(name, it) }
         } catch (t: Throwable) {
             null
         }
     }
 
+    /** 缩略图不需要原分辨率：按字节量粗估，最多解 1/4，省一半以上内存 */
     private fun sampleSize(byteCount: Int): Int = when {
-        byteCount > 4_000_000 -> 4
-        byteCount > 1_500_000 -> 2
+        byteCount > 1_500_000 -> 4
+        byteCount > 400_000 -> 2
         else -> 1
     }
 
@@ -288,12 +288,12 @@ object MapImages {
  */
 @Composable
 fun MapThumb(
-    url: String,
+    name: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    val bmp by produceState<Bitmap?>(initialValue = MapImages.cached(url), key1 = url) {
-        value = MapImages.load(url)
+    val bmp by produceState<Bitmap?>(initialValue = MapImages.cached(name), key1 = name) {
+        value = MapImages.load(name)
     }
     Box(
         modifier

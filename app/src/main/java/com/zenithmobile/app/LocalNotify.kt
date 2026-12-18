@@ -47,23 +47,27 @@ object LocalNotify {
         runCatching { NotificationManagerCompat.from(ctx).areNotificationsEnabled() }
             .getOrDefault(true)
 
-    fun damage(ctx: Context, from: Float, to: Float, drop: Float, coords: String) {
+    /** 多开时通知标题前面带上账号名，否则三条提醒分不清是谁的 */
+    private fun prefix(id: String): String =
+        if (Accounts.list().size > 1) "${Accounts.labelOf(id)} · " else ""
+
+    fun damage(ctx: Context, from: Float, to: Float, drop: Float, coords: String, accountId: String = Scope.current()) {
         // 死亡瞬间通常是"掉血 -20"紧跟"死亡"，前一条没必要再弹
         if (System.currentTimeMillis() - lastDeathAt < 3000) return
         post(
             ctx, ID_DAMAGE,
-            "受到伤害 -${num(drop)}",
+            "${prefix(accountId)}受到伤害 -${num(drop)}",
             "${num(from)} → ${num(to)} · $coords",
             "血量从 ${num(from)} 掉到 ${num(to)}，少了 ${num(drop)} 点。\n坐标 $coords"
         )
     }
 
-    fun death(ctx: Context, coords: String, killer: String? = null) {
+    fun death(ctx: Context, coords: String, killer: String? = null, accountId: String = Scope.current()) {
         val now = System.currentTimeMillis()
         val silent = now - lastDeathAt < 8000
         lastDeathAt = now
 
-        val title = if (killer.isNullOrBlank()) "角色死亡" else "被 $killer 击杀"
+        val title = prefix(accountId) + if (killer.isNullOrBlank()) "角色死亡" else "被 $killer 击杀"
         post(
             ctx, ID_DEATH,
             title,
@@ -73,7 +77,7 @@ object LocalNotify {
         )
     }
 
-    fun near(ctx: Context, name: String, dist: Double, coords: String) {
+    fun near(ctx: Context, name: String, dist: Double, coords: String, accountId: String = Scope.current()) {
         // 每个玩家一个 id：不同人靠近要各弹一次，同一个人不会覆盖别人的提醒
         val id = ID_NEAR_BASE + (name.hashCode() and 0x7FFFFFFF) % 800
         post(

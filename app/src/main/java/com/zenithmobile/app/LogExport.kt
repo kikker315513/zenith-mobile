@@ -30,6 +30,25 @@ object LogExport {
         putExtra(Intent.EXTRA_TITLE, fileName())
     }
 
+    /**
+     * 导出前脱敏：登录/注册类指令后面的密码、以及形如 token/密码 的长串。
+     * 导出的日志经常被拿去发群 / 提 issue，默认就得是可以直接贴出去的。
+     */
+    fun mask(line: String): String {
+        var out = line
+        // /login xxx、/register a b、/l xxx、/pass xxx…
+        out = Regex("""(?i)(/(?:login|register|reg|l|pass|pw)\s+)\S+(?:\s+\S+)?""").replace(out) { m ->
+            val cmd = m.groupValues[1]
+            val tokens = m.value.trim().split(' ').size - 1   // 去掉指令本身
+            cmd + (1..maxOf(1, tokens)).joinToString(" ") { "****" }
+        }
+        // 日志里偶尔会出现的 token=... / password=... 一类
+        out = Regex("""(?i)((?:token|password|passwd|pwd|access_token|secret)\s*[=:]\s*)\S+""").replace(out) { m ->
+            m.groupValues[1] + "****"
+        }
+        return out
+    }
+
     /** 把日志写入用户选择的 Uri */
     fun write(ctx: Context, uri: Uri) {
         val text = buildString {
@@ -37,7 +56,7 @@ object LogExport {
             append("导出时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}\n")
             append("共 ${LogBus.snapshot().size} 行\n")
             append("----------------------------------------\n")
-            LogBus.snapshot().forEach { append(it).append('\n') }
+            LogBus.snapshot().forEach { append(mask(it)).append('\n') }
         }
         try {
             ctx.contentResolver.openOutputStream(uri)?.use { out ->

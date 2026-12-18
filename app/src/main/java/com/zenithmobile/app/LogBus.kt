@@ -8,15 +8,21 @@ import java.util.Locale
 /** 进程输出环形缓冲 + 监听器，UI 与 Service 解耦 */
 object LogBus {
 
-    private const val MAX = 1500
+    /**
+     * 800 行 ≈ 每行 120 字符，常驻不到 100 KB。
+     * 原来 1500 行在长跑（挂一天）时只是白占内存 —— 界面一次也看不到那么多，
+     * 真要看历史用「导出日志」。
+     */
+    private const val MAX = 800
     private val buffer = ArrayDeque<String>()
     private val listeners = mutableListOf<(String) -> Unit>()
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     @Synchronized
-    fun append(line: String) {
+    fun append(line: String, accountId: String = Scope.current()) {
         val t = fmt.format(Date())
-        val item = "[$t] $line"
+        // 多开时每条前面带账号名，单账号不加（保持原来的观感）
+        val item = "[$t] " + Accounts.tagOf(accountId) + line
         buffer.addLast(item)
         while (buffer.size > MAX) buffer.removeFirst()
         listeners.toList().forEach { runCatching { it(item) } }

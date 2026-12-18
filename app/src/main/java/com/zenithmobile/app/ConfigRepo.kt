@@ -25,7 +25,14 @@ object ConfigRepo {
     @Volatile
     private var migrated = false
 
-    fun dir(ctx: Context): java.io.File {
+    /** 账号目录缓存：dir() 每次刷新都要调，别每次都拼路径 + stat（多开时按 id 分开存） */
+    private val dirCache = java.util.concurrent.ConcurrentHashMap<String, java.io.File>()
+
+    /**
+     * 共享根目录：jar、运行时不跟着账号走，只存一份。
+     * 主账号的工作目录就是它（和历史版本完全一致）。
+     */
+    fun root(ctx: Context): java.io.File {
         val base = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         return java.io.File(base, "zenith").also {
             if (!it.exists()) it.mkdirs()
@@ -40,6 +47,34 @@ object ConfigRepo {
                 }
             }
         }
+    }
+
+    /**
+     * 当前账号的工作目录。主账号 = 根目录；其它账号在 `accounts/<id>` 下。
+     * 目录里放 config.json / launch_config.json / log / maps / plugins / zn-state.json。
+     */
+    fun dir(ctx: Context): java.io.File {
+        val who = Scope.current()
+        dirCache[who]?.let { return it }
+        val root = root(ctx)
+        if (who == Accounts.MAIN) {
+            dirCache[who] = root
+            return root
+        }
+        val d = java.io.File(java.io.File(root, "accounts"), who)
+        if (!d.exists()) {
+            d.mkdirs()
+            // 新账号要能加载内置插件：把根目录的插件拷一份过来（都是几十 KB）
+            runCatching {
+                java.io.File(root, "plugins").listFiles()?.forEach { src ->
+                    if (src.isFile && src.name.endsWith(".jar")) {
+                        src.copyTo(java.io.File(java.io.File(d, "plugins").apply { mkdirs() }, src.name), overwrite = true)
+                    }
+                }
+            }
+        }
+        dirCache[who] = d
+        return d
     }
 
     /** 一次性把旧私有目录 files/zenith 的内容搬到外部目录，保留用户已有配置和插件 */
@@ -68,7 +103,8 @@ object ConfigRepo {
 
     fun launchFile(ctx: Context) = java.io.File(dir(ctx), LAUNCH)
 
-    fun jarFile(ctx: Context) = java.io.File(dir(ctx), "ZenithProxy.jar")
+    /** jar 只有一份，放在共享根目录；工作目录（cwd）才分账号 */
+    fun jarFile(ctx: Context) = java.io.File(root(ctx), "ZenithProxy.jar")
 
     private fun ensureDir(ctx: Context) {
         val d = dir(ctx)
@@ -89,9 +125,9 @@ object ConfigRepo {
         val server = root.optJSONObject("server") ?: JSONObject().also { root.put("server", it) }
         server.put("enabled", true)
         val bind = server.optJSONObject("bind") ?: JSONObject().also { server.put("bind", it) }
-        bind.put("address", "0.0.0.0")
+        // 默认只绑 127.0.0.1（本机）；用户在设置里打开「允许局域网」才监听 0.0.0.0
+        bind.put("address", if (Prefs.allowLanClients) "0.0.0.0" else "127.0.0.1")
         bind.put("port", Prefs.bindPort)
-        // 监听地址固定 0.0.0.0：手机本机、同 WiFi、同一 VPN 内都能连
 
         // 客户端 -> 代理这一段的身份校验。verifyUsers=true 时离线客户端会被踢
         // （Failed to verify username / 无效会话），手机上默认关掉。

@@ -33,9 +33,8 @@ class ProxyService : Service() {
     override fun onCreate() {
         super.onCreate()
         stateListener = {
-            if (ProxyRunner.state == ProxyRunner.State.RUNNING) {
-                GuardState.clearCrash(this)
-            }
+            // 任一实例跑起来就算"活着"：清掉上一轮的崩溃计数
+            if (ProxyRunner.anyAlive()) GuardState.clearCrash(this)
             updateNotification()
         }
         ProxyRunner.addListener(stateListener!!)
@@ -43,18 +42,40 @@ class ProxyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_STOP_ONE -> {
+                val id = intent.getStringExtra(EXTRA_ACCOUNT)
+                if (id != null) {
+                    LogBus.append("[系统] 停止账号「${Accounts.labelOf(id)}」", id)
+                    ProxyRunner.engine(id).stop()
+                    // 一个都不剩了就把服务收掉，通知也跟着消失
+                    Thread({
+                        repeat(40) {
+                            if (ProxyRunner.anyAlive()) return@Thread
+                            runCatching { Thread.sleep(250) }
+                        }
+                        if (!ProxyRunner.anyAlive()) {
+                            // 用户把最后一个号也停了：这是"用户亲手停"，看门狗不该再拉
+                            GuardState.setWantRun(this, false)
+                            GuardState.setUserStopped(this, true)
+                            LogBus.append("[系统] 所有账号已停止（用户操作）")
+                            stopSelf()
+                        }
+                    }, "stop-one").apply { isDaemon = true }.start()
+                }
+            }
             ACTION_STOP -> {
                 // 用户亲手停的：清掉「期望运行」，看门狗和开机广播从此不再插手
                 GuardState.setWantRun(this, false)
                 GuardState.setUserStopped(this, true)
                 Revive.cancel(this)
                 GuardJobService.cancel(this)
-                GuardState.log(this, "用户停止代理")
+                GuardState.log(this, "用户停止代理（全部账号）")
                 Watcher.stopLoop()
-                ProxyRunner.stop()
+                ProxyRunner.stopAll()
                 return START_NOT_STICKY
             }
             else -> {
+                val only = intent?.getStringExtra(EXTRA_ACCOUNT)
                 startForeground(NOTIF_ID, buildNotification("正在启动…"))
                 acquireWake()
 
@@ -66,9 +87,21 @@ class ProxyService : Service() {
                 beatHandler.post(beat)
                 if (Prefs.guardEnabled) GuardJobService.schedule(this)
 
-                val r = ProxyRunner.start(this)
-                r.onFailure {
-                    LogBus.append("[系统] 启动失败: ${it.message}")
+                // 上一次 App 被杀后残留的 java 进程先清掉，免得端口被占
+                runCatching { ProxyRunner.sweepOrphans(this) }
+                // 多开：把账号表里的每个号都拉起来；个别失败不影响其它号
+                // 带 EXTRA_ACCOUNT 时只拉那一个（设置页的单个「启动」）
+                var started = 0
+                var lastErr: String? = null
+                Accounts.list().filter { only == null || it.id == only }.forEach { a ->
+                    val r = ProxyRunner.engine(a.id).start(this)
+                    if (r.isSuccess) started++ else {
+                        lastErr = r.exceptionOrNull()?.message
+                        LogBus.append("[系统] 「${a.label}」启动失败：${lastErr}", a.id)
+                    }
+                }
+                if (started == 0) {
+                    LogBus.append("[系统] 启动失败: ${lastErr ?: "没有可启动的账号"}")
                     // 启动失败就别让看门狗一直拉，否则会变成失败循环
                     GuardState.setWantRun(this, false)
                     GuardState.log(this, "启动失败，已清除期望运行标记")
@@ -104,12 +137,24 @@ class ProxyService : Service() {
     }
 
     private fun updateNotification() {
-        val (title, text) = when (ProxyRunner.state) {
-            ProxyRunner.State.RUNNING -> "代理运行中" to
-                "${Prefs.serverHost}:${Prefs.serverPort} · 端口 ${Prefs.bindPort} · ${Prefs.targetVersion}"
-            ProxyRunner.State.STARTING -> "正在启动…" to "等待 ZenithProxy 初始化"
-            ProxyRunner.State.STOPPING -> "正在停止…" to "正在关闭连接"
-            ProxyRunner.State.STOPPED -> "已停止" to "点按回到应用"
+        val running = ProxyRunner.runningIds()
+        val (title, text) = when {
+            running.isEmpty() -> {
+                if (ProxyRunner.all().any { it.state == ProxyRunner.State.STARTING })
+                    "正在启动…" to "等待 ZenithProxy 初始化"
+                else "已停止" to "点按回到应用"
+            }
+            running.size == 1 -> {
+                val id = running.first()
+                Scope.with(id) {
+                    "代理运行中 · ${Accounts.labelOf(id)}" to
+                        "${Prefs.serverHost}:${Prefs.serverPort} · 端口 ${Prefs.bindPort}"
+                }
+            }
+            else -> {
+                val names = running.joinToString("、") { Accounts.labelOf(it) }
+                "${running.size} 个账号运行中" to names
+            }
         }
         runCatching {
             val nm = getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager
@@ -165,7 +210,10 @@ class ProxyService : Service() {
                     GuardState.log(this, "10 分钟内异常退出 $n 次，停止自愈（多半是配置或 jar 坏了）")
                 } else {
                     GuardState.log(this, "进程异常退出（exit=$code），第 $n 次自愈")
-                    Revive.schedule(this, 3_000L, "crash#$n")
+                    // 指数退避：3s → 6s → 12s → 24s → 48s（最长 60s），
+                    // 避免"起-崩-起"高频循环把手机烤热
+                    val delay = minOf(60_000L, 3_000L shl (n - 1).coerceAtMost(4))
+                    Revive.schedule(this, delay, "crash#$n")
                 }
             } else {
                 Revive.schedule(this, 3_000L, "destroy")
@@ -179,6 +227,8 @@ class ProxyService : Service() {
     companion object {
         const val ACTION_START = "com.zenithmobile.app.START"
         const val ACTION_STOP = "com.zenithmobile.app.STOP"
+        const val ACTION_STOP_ONE = "com.zenithmobile.app.STOP_ONE"
+        const val EXTRA_ACCOUNT = "account"
         const val NOTIF_ID = 1001
         private const val BEAT_MS = 20_000L
         private const val MAX_CRASH = 3
@@ -186,6 +236,22 @@ class ProxyService : Service() {
         fun start(ctx: Context) {
             val i = Intent(ctx, ProxyService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(ctx, i)
+        }
+
+        /** 只启动某一个账号（服务不退出，其它账号不受影响） */
+        fun startOne(ctx: Context, id: String) {
+            val i = Intent(ctx, ProxyService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_ACCOUNT, id)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+
+        /** 只停止某一个账号 */
+        fun stopOne(ctx: Context, id: String) {
+            val i = Intent(ctx, ProxyService::class.java)
+                .setAction(ACTION_STOP_ONE)
+                .putExtra(EXTRA_ACCOUNT, id)
+            runCatching { ctx.startService(i) }
         }
 
         fun stop(ctx: Context) {
