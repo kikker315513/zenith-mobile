@@ -1,6 +1,11 @@
 package com.zenithmobile.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -95,6 +100,75 @@ fun SubPageScaffold(
     }
 }
 
+/** 四个主 Tab 统一的页面标题 */
+@Composable
+fun PageTitle(
+    title: String,
+    subtitle: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle, fontSize = 12.sp, lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing()
+    }
+}
+
+/** 可点击的菜单行：图标 + 标题 + 说明 + 右箭头 */
+@Composable
+fun MenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CardIcon(icon)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                subtitle, fontSize = 12.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 列表前的小圆点。先留上边距再定尺寸：顺序反了圆点会被挤成 0 大小，看不见 */
+@Composable
+fun Dot() {
+    Box(
+        Modifier
+            .padding(top = 6.dp)
+            .size(6.dp)
+            .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
+    )
+}
+
 /** 圆角卡片（云析 SectionCard 风格：surfaceContainerLow + 大圆角 + 16dp 内边距） */
 @Composable
 fun ZenithCard(
@@ -161,12 +235,7 @@ fun BulletRow(
     modifier: Modifier = Modifier
 ) {
     Row(modifier, verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .padding(top = 6.dp)
-                .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape)
-        )
+        Dot()
         Spacer(Modifier.width(10.dp))
         Column {
             Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
@@ -205,10 +274,10 @@ fun SwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 13.5f.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
                 Text(
-                    subtitle, fontSize = 11.sp,
+                    subtitle, fontSize = 12.sp, lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -224,8 +293,8 @@ fun Dim(text: String, modifier: Modifier = Modifier, mono: Boolean = false) {
     Text(
         text,
         modifier = modifier,
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
         fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -287,33 +356,37 @@ fun ZenithDialogHost(vm: MainViewModel) {
         onDismissRequest = { vm.dismissDialog() },
         title = { Text(d.title, fontWeight = FontWeight.SemiBold) },
         text = {
-            Column {
-                Text(d.body, fontSize = 13.sp, lineHeight = 19.sp)
-                if (d.items != null) {
+            // 内容可能很长（报错原文、七八个选项），要能滚动，否则按钮会被挤出屏幕
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (d.body.isNotEmpty()) {
+                    Text(d.body, fontSize = 14.sp, lineHeight = 21.sp)
                     Spacer(Modifier.height(8.dp))
+                }
+                if (d.items != null) {
                     d.items.forEachIndexed { i, item ->
                         TextButton(
-                            onClick = { d.onItem?.invoke(i); vm.dismissDialog() },
+                            onClick = { vm.dismissDialog(); d.onItem?.invoke(i) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(item, fontSize = 13.sp, modifier = Modifier.fillMaxWidth())
+                            Text(item, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { d.positive.second?.invoke(); vm.dismissDialog() }) {
+            // ★ 先关自己再执行回调：回调里可能要弹下一个对话框，反过来会把新的那个关掉
+            TextButton(onClick = { vm.dismissDialog(); d.positive.second?.invoke() }) {
                 Text(d.positive.first)
             }
         },
         dismissButton = {
             Row {
                 d.neutral?.let { n ->
-                    TextButton(onClick = { n.second?.invoke(); vm.dismissDialog() }) { Text(n.first) }
+                    TextButton(onClick = { vm.dismissDialog(); n.second?.invoke() }) { Text(n.first) }
                 }
                 d.negative?.let { n ->
-                    TextButton(onClick = { n.second?.invoke(); vm.dismissDialog() }) { Text(n.first) }
+                    TextButton(onClick = { vm.dismissDialog(); n.second?.invoke() }) { Text(n.first) }
                 }
             }
         }

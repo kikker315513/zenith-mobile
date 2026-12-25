@@ -54,7 +54,11 @@ object Events {
     private val lock = Any()
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-    private var last: PlayerState.State? = null
+    /**
+     * 每个账号上一次的状态。多开时必须分开存：
+     * 共用一份的话 A 满血、B 残血轮流采样，会被当成同一个人在反复掉血、上下线。
+     */
+    private val last = HashMap<String, PlayerState.State>()
     private var lastLogStamp = ""
 
     fun file(ctx: Context): File = File(ConfigRepo.dir(ctx), "zn-events.jsonl")
@@ -68,8 +72,7 @@ object Events {
     fun tick(ctx: Context, st: PlayerState.State?): List<Change> {
         if (st == null) return emptyList()
         synchronized(lock) {
-            val prev = last
-            last = st
+            val prev = last.put(Scope.current(), st)
             if (prev == null) return emptyList()
 
             val out = ArrayList<Change>(2)
@@ -196,7 +199,7 @@ object Events {
     fun clear(ctx: Context) {
         synchronized(lock) {
             runCatching { file(ctx).writeText("") }
-            last = null
+            last.remove(Scope.current())
         }
     }
 }

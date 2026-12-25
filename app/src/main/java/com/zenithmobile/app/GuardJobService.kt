@@ -20,9 +20,9 @@ class GuardJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         val age = GuardState.beatAgeMs(this)
-        if (Revive.shouldRun(this) && age > Revive.STALE_MS) {
+        if (Revive.shouldRun(this) && !ProxyService.healthy()) {
             val desc = if (age == Long.MAX_VALUE) "无记录" else "${age / 1000}s 未更新"
-            GuardState.log(this, "定时任务兜底：心跳中断（$desc），拉起")
+            GuardState.log(this, "定时任务兜底：代理没在跑（心跳 $desc），拉起")
             Revive.tryRevive(this, "jobscheduler")
         }
         jobFinished(params, false)

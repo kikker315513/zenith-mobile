@@ -14,7 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -160,7 +162,15 @@ fun MainShell(
             }
         }
     ) { inner ->
-        Box(Modifier.fillMaxSize().padding(inner)) {
+        // consumeWindowInsets：告诉子页的 Scaffold 这些边距已经让过了，不要再让一次；
+        // imePadding：全面屏模式下系统不会替我们避开键盘，不加的话输入框会被盖住
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .consumeWindowInsets(inner)
+                .imePadding()
+        ) {
             // ---- 主 Tab 内容：常驻组合，只切换可见性 ----
             //
             // ★ 为什么不用 AnimatedContent：

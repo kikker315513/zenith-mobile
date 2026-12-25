@@ -134,6 +134,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ===== 设置页未保存提醒 =====
     /** 设置页是否有未保存改动（由 SettingsScreen 维护） */
     var settingsDirty by mutableStateOf(false)
+
+    /** 「进服自动登录」子页改过开关后 +1，设置页据此刷新自己那份，免得保存时又改回旧值 */
+    var autoLoginRev by mutableStateOf(0)
     /** 设置页注册的保存动作，返回是否保存成功 */
     private var saveSettingsAction: (() -> Boolean)? = null
 
@@ -243,6 +246,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun refresh() {
         val carried = carryFromUi()
+        if (io.isShutdown) return   // 页面已销毁，迟到的回调不要再提交任务，否则直接崩
         io.execute {
             val (next, nextPerf) = computeUiState(carried)
             uiHandler.post {
@@ -310,8 +314,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val primary = rows.firstOrNull { it.name == active }
             ?: rows.firstOrNull { it.kind.contains("USB") }
             ?: rows.firstOrNull()
-        val lanAddr = primary?.let { "${it.ip}:${Prefs.bindPort}" }
-        val lanKind = primary?.let { iface ->
+        // 1.4.0 起默认只监听 127.0.0.1，这时把局域网地址摆出来只会让人连不上
+        val lanOn = Prefs.allowLanClients
+        val lanAddr = primary?.takeIf { lanOn }?.let { "${it.ip}:${Prefs.bindPort}" }
+        val lanKind = primary?.takeIf { lanOn }?.let { iface ->
             buildString {
                 append(iface.kind)
                 if (iface.name.isNotEmpty()) append(" · ").append(iface.name)
@@ -343,15 +349,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             installProgress = carried.installProgress,
             envDetail = if (carried.installing) carried.envDetail else if (envReady)
                 "运行环境已就绪 · JAR $cachedJarMb MB · 长按可重装"
-            else "运行环境未安装（约 200 MB，全程离线）",
+            else "运行环境未安装（需联网下载约 120 MB）",
             btnInstallVisible = !(envReady && !carried.installing),
             btnInstallText = if (envReady) "重新安装运行环境" else "一键安装运行环境",
             address = "localhost:${Prefs.bindPort}",
-            lanAddress = lanAddr ?: "暂时没有局域网地址",
-            lanKind = lanKind ?: "开 USB 网络共享，或连上同一个 WiFi",
-            lanLabel = if (lanAddr != null) "电脑 / 平板连过来填这个：" else "别的设备要连进来，得先有局域网：",
+            lanAddress = lanAddr ?: if (lanOn) "暂时没有局域网地址" else "",
+            lanKind = lanKind ?: if (lanOn) "开 USB 网络共享，或连上同一个 WiFi" else "",
+            lanLabel = when {
+                lanAddr != null -> "电脑 / 平板连过来填这个"
+                lanOn -> "别的设备要连进来，得先有局域网"
+                else -> "现在只有这台手机能连。要让电脑 / 平板连进来，去「设置 → 目标服务器」打开「允许局域网」。"
+            },
             route = "→ ${Prefs.serverHost}:${Prefs.serverPort} · MC ${Prefs.targetVersion}",
-            footer = if (hasUsb) "手机自己玩填 localhost；电脑要连就先开 USB 网络共享，地址用上面那个。"
+            footer = if (!lanOn) "" else if (hasUsb) "手机自己玩填 localhost；电脑要连就先开 USB 网络共享，地址用上面那个。"
             else "同一 WiFi / 热点 / ZeroTier / Tailscale 的设备，都填上面那个地址。",
             queue = queue,
             player = buildPlayer(st, running),
@@ -411,7 +421,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val hint = when {
             !st.alive -> "角色已死亡，等待自动重生"
             near.isNotEmpty() -> "附近 ${near.size} 人：" +
-                near.take(3).joinToString("、") { "${it.name} ${it.dist}格" } +
+                near.take(3).joinToString("、") { "${it.name} ${it.dist.toInt()} 格" } +
                 if (near.size > 3) " …" else ""
             else -> "每秒刷新 · 数据来自内置插件"
         }
@@ -433,17 +443,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ext = lastStatus
         val q = st?.queue
         if (q != null && PlayerState.fresh(st)) {
+            // 队列人数没拉到时插件给 -1，别显示成「全服 -1 人」
+            val total = if (q.total >= 0) " · 全服 ${q.total} 人" else ""
             if (q.inQueue) {
                 val big = if (q.pos > 0) "第 ${q.pos} 位" else "排队中"
                 val sub = if (q.waitSec != null && q.waitSec >= 0)
-                    "预计 ${fmtDuration(q.waitSec)}" + (q.total?.let { " · 全服 $it 人" } ?: "")
-                else (if (q.prio) "优先队列" else "普通队列") + (q.total?.let { " · 全服 $it 人" } ?: "")
+                    "预计 ${fmtDuration(q.waitSec)}" + total
+                else (if (q.prio) "优先队列" else "普通队列") + total
                 return QueueUi(big, sub, PillKind.Accent)
             }
             if (q.entered) {
-                val sub = "在线 ${q.onlineSec?.let { fmtDuration(it) } ?: ""}" +
-                    (q.total?.let { " · 全服 $it 人" } ?: "")
-                return QueueUi("已进入", sub.ifBlank { "已经在服务器里了" }, PillKind.Ok)
+                val sub = if (q.onlineSec >= 0) "在线 ${fmtDuration(q.onlineSec)}" else "已经在服务器里了"
+                return QueueUi("已进入", sub + total, PillKind.Ok)
             }
         }
         if (alive) {
@@ -467,7 +478,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ================= 状态查询 =================
 
     fun maybeQueryStatus(force: Boolean = false) {
-        if (queryingStatus) return
+        if (queryingStatus || io.isShutdown) return
         val now = System.currentTimeMillis()
         if (!force && now - lastStatusAt < 30_000) return
         lastStatusAt = now
@@ -540,7 +551,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (installing) return
         val body = if (!Bootstrap.needsInstall(ctx))
             "运行环境已就绪。重新安装会删除旧的 JRE 并重新解压（约 1 分钟）。"
-        else "将解压内置 OpenJDK 25（arm64）并写入 ZenithProxy.jar，约 200 MB，全程离线。"
+        else "会联网下载 OpenJDK 25（arm64）和 ZenithProxy.jar，约 120 MB，解压后占用约 300 MB。建议连 WiFi；中途断了再点一次会接着下。"
         dialog = UiDialog(
             title = "安装运行环境", body = body,
             positive = "开始" to { doInstall() },
@@ -573,6 +584,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         raw.contains("No space", true) || raw.contains("ENOSPC", true) ||
                             raw.contains("空间", true) ->
                             "存储空间不足，至少留出 500 MB 再试。\n\n原始错误：$raw"
+                        raw.contains("下载失败") || raw.contains("校验失败") ||
+                            raw.contains("timeout", true) || raw.contains("resolve host", true) ->
+                            "下载没完成。检查网络后再点一次安装，已经下好的部分不用重下。\n\n原始错误：$raw"
                         else ->
                             "解压或自检 JRE 时出错（不一定是空间问题）。\n\n真实错误：\n$raw\n\n" +
                                 "把这段报错发出来，才能定位是缺库、权限还是自检失败。"
@@ -609,6 +623,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun copyAddress() {
+        if (!Prefs.allowLanClients) { copy("localhost:${Prefs.bindPort}", ""); return }
         val rows = NetInfo.connectable()
         when {
             rows.isEmpty() -> copy("localhost:${Prefs.bindPort}", "（只有这台手机能连：现在没连 WiFi / USB 共享）")
@@ -698,8 +713,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         LoginIssues.clear()
         if (ProxyRunner.isAlive) {
             toast("已打开，正在重启代理…")
-            ProxyRunner.stop()
-            uiHandler.postDelayed({ ProxyService.start(ctx) }, 2500)
+            ProxyService.restart(ctx)
         } else toast("已打开，下次启动代理时生效")
     }
 
@@ -722,7 +736,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Prefs.setInstalledOnce()
             dialog = UiDialog(
                 title = "首次使用",
-                body = "第一次用要先装运行环境（内置 OpenJDK 25，约 200 MB），全程离线，大约 1 分钟。\n\n" +
+                body = "第一次用要先联网下载运行环境（约 120 MB，建议连 WiFi），之后就不用再下了。\n\n" +
                     "装好后点「启动代理」就能跑。",
                 positive = "开始安装" to { doInstall() },
                 negative = "稍后" to null

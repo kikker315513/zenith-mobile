@@ -60,16 +60,6 @@ object ProxyRunner {
         engines.values.forEach { it.ensurePid() }
     }
 
-    /** 启动表里所有账号；返回成功启动的数量 */
-    fun startAll(ctx: Context): Int {
-        var ok = 0
-        Accounts.list().forEach { a ->
-            val r = engine(a.id).start(ctx)
-            if (r.isSuccess) ok++
-        }
-        return ok
-    }
-
     fun stopAll() {
         engines.values.forEach { runCatching { it.stop() } }
     }
@@ -97,11 +87,22 @@ object ProxyRunner {
         var lastError: String? = null
             private set
 
+        /** 这次退出是不是我们（用户）要求的；不是的话按崩溃处理 */
+        @Volatile
+        private var stopRequested = false
+
+        /** 正在重启：旧进程退出时不要收服务，马上还要起新的 */
+        @Volatile
+        private var restarting = false
+
+        @Volatile
         private var process: Process? = null
+        @Volatile
         private var stdin: BufferedWriter? = null
 
         val isAlive: Boolean get() = process?.isAlive == true
 
+        @Synchronized
         fun start(ctx: Context): Result<Unit> {
             if (isAlive) return Result.failure(IllegalStateException("这个账号已经在运行"))
 
@@ -133,6 +134,9 @@ object ProxyRunner {
                     val cmd = buildCommand(ctx)
                     LogBus.append("[系统] " + cmd.joinToString(" ") { if (it.contains(" ")) "\"$it\"" else it })
 
+                    stopRequested = false
+                    // 新进程 = 新会话，进服后要重新发登录指令
+                    AutoLogin.reset(accountId)
                     state = State.STARTING
                     exitCode = null
                     lastError = null
@@ -217,21 +221,59 @@ object ProxyRunner {
 
         private fun watchExit(ctx: Context, p: Process) {
             val code = runCatching { p.waitFor() }.getOrDefault(-999)
-            exitCode = code
-            state = State.STOPPED
-            pid = -1
-            process = null
-            runCatching { stdin?.close() }
-            stdin = null
+            val byUser: Boolean
+            val again: Boolean
+            synchronized(this) {
+                // 等退出这段时间里可能已经又起了一个新进程，别把新的状态冲掉
+                if (process !== p) return
+                byUser = stopRequested
+                again = restarting
+                exitCode = code
+                state = State.STOPPED
+                pid = -1
+                process = null
+                runCatching { stdin?.close() }
+                stdin = null
+            }
             LogBus.append("[系统] 进程已退出（exit=$code）", accountId)
             notifyChanged()
-            // 别的账号还活着就别动服务，最后一个退出了才让服务收尾（保活靠它）
-            if (!anyAlive()) ProxyService.onRunnerExit(App.instance)
+            if (again) return
+            ProxyService.onAccountExit(App.instance, accountId, code, byUser)
+        }
+
+        /**
+         * 停掉再起。等旧进程真正退出才启动，不靠固定延时猜：
+         * 代理收尾最长要 8 秒，写死 2.5 秒会撞上「这个账号已经在运行」，结果停了却没起来。
+         */
+        fun restart(ctx: Context) {
+            if (restarting) return
+            restarting = true
+            val app = ctx.applicationContext
+            Thread({
+                try {
+                    stop()
+                    var waited = 0
+                    while (isAlive && waited < 15_000) {
+                        Thread.sleep(100)
+                        waited += 100
+                    }
+                    // 让 watchExit 先跑完收尾
+                    while (state != State.STOPPED && waited < 16_000) {
+                        Thread.sleep(50)
+                        waited += 50
+                    }
+                } catch (_: InterruptedException) {
+                } finally {
+                    ProxyService.startOne(app, accountId)
+                    restarting = false
+                }
+            }, "zenith-restart-$accountId").apply { isDaemon = true }.start()
         }
 
         fun stop() {
             val p = process ?: return
             if (!p.isAlive) return
+            stopRequested = true
             state = State.STOPPING
             notifyChanged()
             runCatching { command("stop") }
@@ -253,6 +295,8 @@ object ProxyRunner {
          */
         fun command(line: String, quiet: Boolean = false): Boolean {
             val w = stdin ?: return false
+            // 用户在终端里手打 stop 也算「我要停」，不然保活会当成崩溃又拉起来
+            if (line.trim().equals("stop", ignoreCase = true)) stopRequested = true
             return try {
                 w.write(line)
                 w.newLine()
@@ -266,6 +310,7 @@ object ProxyRunner {
         }
 
         fun killNow() {
+            stopRequested = true
             runCatching { process?.destroyForcibly() }
         }
 
@@ -305,6 +350,8 @@ object ProxyRunner {
      * 凡命令行里有我们 jar 路径、但不属于当前引擎的，一律 kill。
      */
     fun sweepOrphans(ctx: Context): Int {
+        // 活着的实例先把 pid 认全，否则认不出来的那个会被当成孤儿误杀
+        ensurePid()
         val alive = engines.values.filter { it.isAlive }.map { it.pid }.filter { it > 0 }.toSet()
         val self = android.os.Process.myPid()
         val jar = runCatching { ConfigRepo.jarFile(ctx).absolutePath }.getOrNull() ?: return 0
@@ -336,7 +383,7 @@ object ProxyRunner {
      */
     fun findChildPid(accountId: String): Int {
         val self = android.os.Process.myPid()
-        val mark = "zenith.account=$accountId"
+        val mark = "zenith.account=$accountId "   // 带空格，避免前缀相同的 id 认错
         val dirs = runCatching { File("/proc").list() }.getOrNull() ?: return -1
         for (name in dirs) {
             if (name.isEmpty() || !name.all { it.isDigit() }) continue

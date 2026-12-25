@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 12+ 会在我们的启动页之前强制插一张系统启动图（底色 + 应用图标）。
+    底色对齐启动页、图标设为透明，看起来就是一段连贯的动画，不会先闪一下图标。
+-->
+<resources>
+    <style name="Theme.Zenith.Splash" parent="Theme.Zenith">
+        <item name="android:windowBackground">@color/splash_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

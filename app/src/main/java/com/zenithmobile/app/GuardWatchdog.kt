@@ -72,7 +72,7 @@ object GuardWatchdog {
     fun isRunning(): Boolean = handler != null
 
     private fun tick(app: Context, host: String) {
-        if (!Prefs.guardEnabled) return
+        if (!GuardState.isEnabled(app)) return
         if (!GuardState.wantRun(app)) return
 
         val age = GuardState.beatAgeMs(app)

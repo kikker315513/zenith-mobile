@@ -35,13 +35,13 @@ class GuardActivity : AppCompatActivity() {
 
         b.btnBack.setOnClickListener { finish() }
 
-        b.swGuard.isChecked = Prefs.guardEnabled
+        b.swGuard.isChecked = GuardState.isEnabled(this)
         b.swGuard.setOnCheckedChangeListener { _, on ->
-            Prefs.guardEnabled = on
+            GuardState.setEnabled(this, on)
             GuardState.log(this, if (on) "打开后台守护" else "关闭后台守护")
             if (on) {
                 GuardJobService.schedule(this)
-                if (ProxyRunner.state != ProxyRunner.State.RUNNING) {
+                if (!ProxyRunner.anyAlive()) {
                     toast("守护只在代理运行时起作用")
                 }
             } else {
@@ -126,7 +126,7 @@ class GuardActivity : AppCompatActivity() {
         val want = GuardState.wantRun(this)
         val stopped = GuardState.isUserStopped(this)
         b.tvWant.text = when {
-            !Prefs.guardEnabled -> "期望运行：${if (want) "在跑" else "没跑"}（守护已关）"
+            !GuardState.isEnabled(this) -> "期望运行：${if (want) "在跑" else "没跑"}（守护已关）"
             stopped -> "期望运行：没跑（你亲手停过，不会自启）"
             want -> "期望运行：在跑，被杀会自动拉起"
             else -> "期望运行：没跑，守护待命"

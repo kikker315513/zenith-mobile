@@ -42,7 +42,8 @@
             android:name=".MainActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 插件面板（Panel Spec v1 的原生渲染端） -->
         <activity
