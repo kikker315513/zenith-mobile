@@ -46,11 +46,11 @@ object Watcher {
 
     fun tick(ctx: Context) {
         val id = Scope.current()
-        val a = acc(id)
         val st = PlayerState.read(ctx) ?: return
         if (!PlayerState.fresh(st)) return
 
         synchronized(lock) {
+            val a = acc(id)
             if (st.ts == a.lastTs) return
             a.lastTs = st.ts
             val changes = Events.tick(ctx, st)
@@ -135,8 +135,11 @@ object Watcher {
      *   原来 1.5s 采样有一半是白读（ts 没变直接 return），
      *   2s 仍然落在「6 秒算新鲜」的窗口里，手感没区别。
      */
+    @Synchronized
     fun startLoop(ctx: Context) {
-        stopLoop()
+        // 已经在采样就别重来：重来会清掉所有账号的状态，
+        // 单独启动 B 号会让正在跑的 A 号又发一遍 /login
+        if (executor != null) return
         val app = ctx.applicationContext
         val exec = Executors.newSingleThreadScheduledExecutor { r ->
             Thread(r, "zenith-watcher").apply { isDaemon = true }
@@ -187,6 +190,7 @@ object Watcher {
         }
     }
 
+    @Synchronized
     fun stopLoop() {
         executor?.shutdownNow()
         executor = null

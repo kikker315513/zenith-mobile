@@ -68,6 +68,7 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
             delaySec.toIntOrNull()?.let { Prefs.autoLoginDelaySec = it }
             Prefs.extraCmds = extra
             Prefs.autoLoginEnabled = enabled
+            vm.autoLoginRev++
         }
     }
 
@@ -84,7 +85,7 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .then(pad)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             ZenithCard {
                 SwitchRow("进服后自动登录（用账号页填的密码）", enabled, { enabled = it })
@@ -104,7 +105,9 @@ fun AutoLoginScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         .padding(10.dp)
                 )
                 Dim(loginHint, Modifier.padding(top = 4.dp))
-                TextButton(onClick = { vm.setNavigateSettings { }; vm.toast("去设置页改登录指令") }) {
+                // 本页就是从设置页进来的，返回即可。
+                // （以前这里只弹个提示，还顺手把主页「去填」按钮的跳转给清空了）
+                TextButton(onClick = onBack) {
                     Text("去设置页改登录指令", fontSize = 12.sp)
                 }
             }
@@ -356,6 +359,30 @@ fun EventsScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     var alertNear by remember { mutableStateOf(Prefs.alertNear) }
     var list by remember { mutableStateOf(Events.all(ctx)) }
     var reloadKey by remember { mutableStateOf(0) }
+    var editWhite by remember { mutableStateOf(false) }
+    var whiteText by remember { mutableStateOf("") }
+
+    if (editWhite) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editWhite = false },
+            title = { Text("靠近白名单") },
+            text = {
+                Column {
+                    Dim("这些玩家靠近时不提醒，大小写都算。一行一个名字。")
+                    Spacer(Modifier.height(8.dp))
+                    Field("玩家名", whiteText, { whiteText = it }, mono = true, singleLine = false, minLines = 4)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Prefs.nearWhitelist = whiteText.trim()
+                    editWhite = false
+                    reloadKey++
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { editWhite = false }) { Text("取消") } }
+        )
+    }
 
     androidx.compose.runtime.LaunchedEffect(reloadKey) {
         alertDamage = Prefs.alertDamage
@@ -411,16 +438,12 @@ fun EventsScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                     }, modifier = Modifier.weight(1f).height(38.dp)) { Text("半径 ${Prefs.nearRadius} 格", fontSize = 12.sp) }
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(onClick = {
-                        vm.dialog = com.zenithmobile.app.ui.UiDialog(
-                            title = "靠近白名单",
-                            body = "这些玩家进入半径时不提醒（大小写不敏感）。每行一个玩家名。",
-                            positive = "保存" to { reloadKey++ },
-                            negative = "取消" to null
-                        )
+                        whiteText = Prefs.nearWhitelist
+                        editWhite = true
                     }, modifier = Modifier.weight(1f).height(38.dp)) { Text("白名单 ${Watcher.whitelist().size} 人", fontSize = 12.sp) }
                 }
                 Dim(if (LocalNotify.enabled(ctx)) "白名单里的人靠近不提醒。同一个玩家 5 分钟内只提醒一次。"
-                else "系统把这个应用的通知关掉了，下面的开关不会生效。", Modifier.padding(top = 6.dp))
+                else "系统把这个应用的通知关掉了，上面的开关不会生效。", Modifier.padding(top = 6.dp))
                 if (!LocalNotify.enabled(ctx)) {
                     TextButton(onClick = {
                         val i = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -438,7 +461,7 @@ fun EventsScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 val color = when (e.kind) {
                     Events.Kind.DEATH -> MaterialTheme.colorScheme.error
                     Events.Kind.DAMAGE, Events.Kind.WARN -> MaterialTheme.colorScheme.tertiary
-                    Events.Kind.JOIN -> androidx.compose.ui.graphics.Color(0xFF146C2E)
+                    Events.Kind.JOIN -> pillColor(com.zenithmobile.app.ui.PillKind.Ok)
                     Events.Kind.LEAVE -> MaterialTheme.colorScheme.onSurfaceVariant
                     else -> MaterialTheme.colorScheme.primary
                 }
@@ -475,7 +498,7 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .then(pad)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             ZenithCard {
                 CardTitle("主题")
@@ -508,7 +531,7 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                 SwitchRow("减少动效", reduce, {
                     com.zenithmobile.app.ui.theme.ThemeState.changeReduceMotion(it)
                 })
-                Dim("打开后：跳过启动动画、主页背景光斑不再飘动、区块直接显示。省电，也不晃眼。", Modifier.padding(top = 4.dp))
+                Dim("打开后跳过启动动画，页面切换也更干脆。省电，也不晃眼。", Modifier.padding(top = 4.dp))
             }
             Spacer(Modifier.height(8.dp))
             Dim("启动画面固定是深色（品牌画面），不跟随这里的设置。")
@@ -530,7 +553,7 @@ fun PublicScreen(onBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .then(pad)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             ZenithCard {
                 SectionHeader(Icons.Outlined.Info, "为什么连不上")
@@ -589,84 +612,3 @@ fun PublicScreen(onBack: () -> Unit = {}) {
         }
     }
 }
-
-// ====================================================================
-// 关于
-// ====================================================================
-
-@Composable
-fun AboutScreen(onBack: () -> Unit = {}) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val ver = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
-    SubPageScaffold(title = "使用说明", onBack = onBack) { pad ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .then(pad)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Dim("Zenith Mobile · 手机上跑 ZenithProxy")
-            Spacer(Modifier.height(12.dp))
-            val sections = listOf(
-                "首页只放三件事" to "角色状态（血量 / 饥饿 / 坐标）、连接地址（手机自己玩填 localhost，别的设备填局域网地址）、启动按钮。其他功能都在底部四个 Tab 里。",
-                "第一次用" to "先点「一键安装运行环境」，解压内置的 OpenJDK（约 200 MB，全程离线，1 分钟）。装好后点「启动代理」，在 MC 里连 localhost:${Prefs.bindPort} 就行。",
-                "登录微软账号" to "正版服要在「设置 → MC 账号」里选微软登录。启动代理后会弹一个验证码，点「复制并打开」去微软页面粘进去，15 分钟内有效。",
-                "角色状态" to "进服后每秒刷新血量、饥饿、坐标、等级。数据来自内置插件 zenithmobile-state，关掉它就没数据了。",
-                "角色日记" to "掉血、死亡、上下线都会记在「角色日记」里，凶手来自服务器死亡播报。",
-                "本地提醒" to "在「角色日记」页打开「受伤提醒」或「靠近提醒」，手机会弹本地通知。白名单里的人不提醒，同一个人 5 分钟内只提醒一次。",
-                "不开游戏看排队" to "不用启动游戏，直接问服务器现在排多少人。点「刷新」立即更新，平时每 30 秒自动更新。",
-                "离线登录进不去？" to "有的服务器同时开了正版验证和离线登录。在「设置 → MC 账号」里把「离线兼容模式」打开就行。",
-                "进服自动登录" to "在「设置 → MC 账号」里写一句登录指令（例如 /login 你的密码），打开「进服后自动发送」。排队时不发，真正站进服务器之后才发。",
-                "往游戏里发消息" to "在「日志」Tab 里切到「游戏内」，输入要发的话点发送。/ 开头当指令，其余当聊天。",
-                "浅色 / 深色" to "在「设置 → 外观」里选跟随系统、浅色或深色。启动画面固定深色。",
-                "内网穿透" to "在「设置 → 内网穿透」里，用樱花 FRP 做一条 TCP 隧道，把远程地址发给朋友。",
-                "连不上" to "先看「日志」Tab 里代理有没有启动成功。再看 MC 里填的地址对不对：手机自己玩填 localhost:${Prefs.bindPort}，别的设备填「连接」卡片里那个局域网地址。",
-                "没反应" to "代理启动后等几秒，日志里出现「Connected」才算连上。卡在「Starting」多半是运行环境没装好，点「重新安装运行环境」。"
-            )
-            sections.forEach { (t, b) ->
-                ZenithCard(Modifier.padding(bottom = 12.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.Top) {
-                        Box(
-                            Modifier
-                                .size(6.dp)
-                                .padding(top = 6.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primary,
-                                    androidx.compose.foundation.shape.CircleShape
-                                )
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(t, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface)
-                            Dim(b, Modifier.padding(top = 4.dp))
-                        }
-                    }
-                }
-            }
-            ZenithCard(Modifier.padding(bottom = 8.dp)) {
-                Text("QQ 群", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    QQ_GROUP, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Dim("$QQ_GROUP\n装包、版本更新、某个服务器连不上，都在群里说。", Modifier.padding(top = 4.dp))
-                TextButton(onClick = {
-                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("qq", QQ_GROUP))
-                    android.widget.Toast.makeText(ctx, "群号已复制，去 QQ 搜索加入", android.widget.Toast.LENGTH_SHORT).show()
-                }) { Text("点这里复制群号", fontSize = 11.5.sp) }
-            }
-            ZenithCard {
-                Text("版本", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                Dim("App $ver · 内置 ZenithProxy ${Prefs.channelVersion}\n内嵌 OpenJDK 25 · ARM64（只支持 arm64 手机）", Modifier.padding(top = 6.dp))
-            }
-            Spacer(Modifier.height(28.dp))
-        }
-    }
-}
-
-private const val QQ_GROUP = "1137754644"

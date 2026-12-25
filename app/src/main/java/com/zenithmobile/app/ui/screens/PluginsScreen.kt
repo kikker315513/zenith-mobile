@@ -25,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.zenithmobile.app.ui.components.PageTitle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,14 @@ import com.zenithmobile.app.PluginPanels
  */
 @Composable
 fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
+    // 每个账号有自己的插件目录和开关，切换查看的账号后整页要重新读
+    val rev = com.zenithmobile.app.Accounts.rev
+    val who = remember(rev) { com.zenithmobile.app.Accounts.activeId }
+    androidx.compose.runtime.key(who) { PluginsContent(vm, onOpenBotCtl) }
+}
+
+@Composable
+private fun PluginsContent(vm: MainViewModel, onOpenBotCtl: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var enabled by remember { mutableStateOf(Prefs.pluginsEnabled) }
     var list by remember { mutableStateOf<List<Plugins.Info>>(emptyList()) }
@@ -85,9 +94,7 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
             body = "${installed.name.ifEmpty { installed.id }} v${installed.version}\n\n重启代理后生效。现在重启吗？",
             positive = "重启" to {
                 if (ProxyRunner.isAlive) {
-                    ProxyRunner.stop()
-                    android.os.Handler(android.os.Looper.getMainLooper())
-                        .postDelayed({ ProxyService.start(ctx) }, 2500)
+                    ProxyService.restart(ctx)
                 } else vm.toast("代理没在跑，下次启动就会加载")
             },
             negative = "稍后" to null
@@ -132,10 +139,9 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text("插件", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Dim("给代理加功能的 jar。开关是临时停用，文件还留着。", Modifier.padding(top = 2.dp))
+        PageTitle("插件", "给代理加功能的 jar。开关是临时停用，文件还留着。")
 
         Spacer(Modifier.height(14.dp))
         ZenithCard {
@@ -232,8 +238,8 @@ fun PluginsScreen(vm: MainViewModel, onOpenBotCtl: () -> Unit = {}) {
             CardTitle("怎么用")
             Dim(
                 "· 打开开关 → 插件生效；关掉 = 临时停用，文件保留，随时能开。\n" +
-                "· 翻译是成品插件，点恢复会重新下载。\n" +
-                "· 翻译是通过开关，若要重启代理才生效。\n" +
+                "· 改了开关、装了新插件，都要重启代理才生效。\n" +
+                "· 每个账号有自己的一套插件，这里显示的是当前查看的账号。\n" +
                 "· 只有 java 通道的插件可用（本应用默认就是这个）。",
                 Modifier.padding(top = 6.dp)
             )

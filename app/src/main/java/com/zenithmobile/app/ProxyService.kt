@@ -32,11 +32,8 @@ class ProxyService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        stateListener = {
-            // 任一实例跑起来就算"活着"：清掉上一轮的崩溃计数
-            if (ProxyRunner.anyAlive()) GuardState.clearCrash(this)
-            updateNotification()
-        }
+        running = true
+        stateListener = { updateNotification() }
         ProxyRunner.addListener(stateListener!!)
     }
 
@@ -46,36 +43,40 @@ class ProxyService : Service() {
                 val id = intent.getStringExtra(EXTRA_ACCOUNT)
                 if (id != null) {
                     LogBus.append("[系统] 停止账号「${Accounts.labelOf(id)}」", id)
+                    GuardState.setAccountWanted(this, id, false)
+                    // ★ 标记必须在发停止命令之前就写好：进程退出是异步的，
+                    //   等它退完再写，服务的 onDestroy 已经把自愈闹钟排出去了。
+                    if (ProxyRunner.runningIds().none { it != id }) {
+                        markUserStopped()
+                        LogBus.append("[系统] 所有账号已停止（用户操作）")
+                    }
                     ProxyRunner.engine(id).stop()
-                    // 一个都不剩了就把服务收掉，通知也跟着消失
-                    Thread({
-                        repeat(40) {
-                            if (ProxyRunner.anyAlive()) return@Thread
-                            runCatching { Thread.sleep(250) }
-                        }
-                        if (!ProxyRunner.anyAlive()) {
-                            // 用户把最后一个号也停了：这是"用户亲手停"，看门狗不该再拉
-                            GuardState.setWantRun(this, false)
-                            GuardState.setUserStopped(this, true)
-                            LogBus.append("[系统] 所有账号已停止（用户操作）")
-                            stopSelf()
-                        }
-                    }, "stop-one").apply { isDaemon = true }.start()
                 }
+                // 进程退出后由 onAccountExit 收服务；本来就没进程在跑的话这里直接收
+                if (!ProxyRunner.anyAlive()) stopSelf()
+                return if (GuardState.wantRun(this)) START_STICKY else START_NOT_STICKY
             }
             ACTION_STOP -> {
                 // 用户亲手停的：清掉「期望运行」，看门狗和开机广播从此不再插手
-                GuardState.setWantRun(this, false)
-                GuardState.setUserStopped(this, true)
-                Revive.cancel(this)
-                GuardJobService.cancel(this)
+                markUserStopped()
+                GuardState.setWantedAccounts(this, emptySet())
                 GuardState.log(this, "用户停止代理（全部账号）")
                 Watcher.stopLoop()
                 ProxyRunner.stopAll()
+                if (!ProxyRunner.anyAlive()) stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
                 val only = intent?.getStringExtra(EXTRA_ACCOUNT)
+                // 系统重建服务（intent 为空）和保活拉起都不是用户点的：
+                // 只恢复原来在跑的那几个号，用户单独停掉的不要顺手带起来
+                val byUser = intent?.action == ACTION_START
+                val wanted: Set<String> = when {
+                    only != null -> setOf(only)
+                    byUser -> Accounts.list().map { it.id }.toSet()
+                    else -> GuardState.wantedAccounts(this)?.takeIf { it.isNotEmpty() }
+                        ?: Accounts.list().map { it.id }.toSet()
+                }
                 startForeground(NOTIF_ID, buildNotification("正在启动…"))
                 acquireWake()
 
@@ -85,27 +86,41 @@ class ProxyService : Service() {
                 GuardState.log(this, "代理启动（reason=${intent?.action ?: "stick"}）")
                 beatHandler.removeCallbacks(beat)
                 beatHandler.post(beat)
-                if (Prefs.guardEnabled) GuardJobService.schedule(this)
+                if (GuardState.isEnabled(this)) GuardJobService.schedule(this)
 
                 // 上一次 App 被杀后残留的 java 进程先清掉，免得端口被占
                 runCatching { ProxyRunner.sweepOrphans(this) }
                 // 多开：把账号表里的每个号都拉起来；个别失败不影响其它号
                 // 带 EXTRA_ACCOUNT 时只拉那一个（设置页的单个「启动」）
+                if (byUser) {
+                    if (only != null) GuardState.setAccountWanted(this, only, true)
+                    else GuardState.setWantedAccounts(this, wanted)
+                    wanted.forEach { GuardState.clearCrash(this, it) }
+                }
                 var started = 0
                 var lastErr: String? = null
-                Accounts.list().filter { only == null || it.id == only }.forEach { a ->
+                Accounts.list().filter { it.id in wanted }.forEach { a ->
+                    // 已经在跑的不算失败。以前「全部启动」时它们全报错、started = 0，
+                    // 服务会把自己停掉，进程就失去了前台服务的保护
+                    if (ProxyRunner.isRunning(a.id)) {
+                        // 正在收尾时又点了启动：等它退干净再起，别让这次点击白点
+                        val e = ProxyRunner.engine(a.id)
+                        if (byUser && e.state == ProxyRunner.State.STOPPING) e.restart(this)
+                        return@forEach
+                    }
                     val r = ProxyRunner.engine(a.id).start(this)
                     if (r.isSuccess) started++ else {
                         lastErr = r.exceptionOrNull()?.message
                         LogBus.append("[系统] 「${a.label}」启动失败：${lastErr}", a.id)
                     }
                 }
-                if (started == 0) {
+                if (started == 0 && !ProxyRunner.anyAlive()) {
                     LogBus.append("[系统] 启动失败: ${lastErr ?: "没有可启动的账号"}")
                     // 启动失败就别让看门狗一直拉，否则会变成失败循环
                     GuardState.setWantRun(this, false)
                     GuardState.log(this, "启动失败，已清除期望运行标记")
                     stopSelf()
+                    return START_NOT_STICKY
                 }
                 // 采样放这儿：锁屏 / 切后台也继续记日记、弹受伤和靠近提醒
                 Watcher.ensureChannel(this)
@@ -123,6 +138,14 @@ class ProxyService : Service() {
             Revive.schedule(this, 1_000L, "task-removed")
         }
         super.onTaskRemoved(rootIntent)
+    }
+
+    /** 用户亲手停：看门狗、闹钟、定时任务、开机广播从此都不再插手 */
+    private fun markUserStopped() {
+        GuardState.setWantRun(this, false)
+        GuardState.setUserStopped(this, true)
+        Revive.cancel(this)
+        GuardJobService.cancel(this)
     }
 
     private fun acquireWake() {
@@ -192,6 +215,7 @@ class ProxyService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
     override fun onDestroy() {
+        running = false
         beatHandler.removeCallbacks(beat)
         Watcher.stopLoop()
         stateListener?.let { ProxyRunner.removeListener(it) }
@@ -202,22 +226,8 @@ class ProxyService : Service() {
         val byUser = GuardState.isUserStopped(this)
         GuardState.log(this, "onDestroy（用户停=$byUser，期望运行=${GuardState.wantRun(this)}）")
         if (!byUser && GuardState.wantRun(this)) {
-            val code = ProxyRunner.exitCode
-            if (code != null && code != 0) {
-                val n = GuardState.bumpCrash(this)
-                if (n >= MAX_CRASH) {
-                    GuardState.setWantRun(this, false)
-                    GuardState.log(this, "10 分钟内异常退出 $n 次，停止自愈（多半是配置或 jar 坏了）")
-                } else {
-                    GuardState.log(this, "进程异常退出（exit=$code），第 $n 次自愈")
-                    // 指数退避：3s → 6s → 12s → 24s → 48s（最长 60s），
-                    // 避免"起-崩-起"高频循环把手机烤热
-                    val delay = minOf(60_000L, 3_000L shl (n - 1).coerceAtMost(4))
-                    Revive.schedule(this, delay, "crash#$n")
-                }
-            } else {
-                Revive.schedule(this, 3_000L, "destroy")
-            }
+            // 崩溃计数在 onAccountExit 里做完了，这里只负责排闹钟
+            Revive.schedule(this, pendingReviveMs, "destroy")
         }
         super.onDestroy()
     }
@@ -226,12 +236,34 @@ class ProxyService : Service() {
 
     companion object {
         const val ACTION_START = "com.zenithmobile.app.START"
+        /** 保活拉起：只恢复用户原来开着的账号 */
+        const val ACTION_REVIVE = "com.zenithmobile.app.REVIVE_SERVICE"
         const val ACTION_STOP = "com.zenithmobile.app.STOP"
         const val ACTION_STOP_ONE = "com.zenithmobile.app.STOP_ONE"
         const val EXTRA_ACCOUNT = "account"
         const val NOTIF_ID = 1001
         private const val BEAT_MS = 20_000L
         private const val MAX_CRASH = 3
+
+        /** 服务是否活着（主进程内有效） */
+        @Volatile
+        var running = false
+            private set
+
+        /** 服务销毁后多久自愈；崩溃时按次数退避 */
+        @Volatile
+        private var pendingReviveMs = 3_000L
+
+        /** 服务在、且至少有一个代理进程活着 */
+        fun healthy(): Boolean = running && ProxyRunner.anyAlive()
+
+        fun revive(ctx: Context) {
+            val i = Intent(ctx, ProxyService::class.java).setAction(ACTION_REVIVE)
+            ContextCompat.startForegroundService(ctx, i)
+        }
+
+        /** 重启当前查看的账号，其它账号不受影响 */
+        fun restart(ctx: Context) = ProxyRunner.engine().restart(ctx)
 
         fun start(ctx: Context) {
             val i = Intent(ctx, ProxyService::class.java).setAction(ACTION_START)
@@ -258,8 +290,46 @@ class ProxyService : Service() {
             ctx.startService(Intent(ctx, ProxyService::class.java).setAction(ACTION_STOP))
         }
 
-        fun onRunnerExit(ctx: Context) {
-            runCatching { ctx.stopService(Intent(ctx, ProxyService::class.java)) }
+        /**
+         * 某个账号的进程退出了（在等退出的后台线程上调用）。
+         *
+         *  - 用户要求的：只收尾；最后一个号退出就把服务停掉。
+         *  - 自己崩的：记一次；10 分钟内满 3 次就放弃这个号，否则按 3s → 6s 退避拉起。
+         *    还有别的号在跑时服务不会销毁，等不到 onDestroy 的自愈，所以这里单独拉它。
+         */
+        fun onAccountExit(ctx: Context, id: String, code: Int, byUser: Boolean) {
+            val othersAlive = ProxyRunner.anyAlive()
+            pendingReviveMs = 3_000L
+
+            if (byUser) {
+                GuardState.setAccountWanted(ctx, id, false)
+                if (!othersAlive) {
+                    GuardState.setWantRun(ctx, false)
+                    GuardState.setUserStopped(ctx, true)
+                }
+            } else if (GuardState.wantRun(ctx)) {
+                val n = GuardState.bumpCrash(ctx, id)
+                if (n >= MAX_CRASH) {
+                    GuardState.setAccountWanted(ctx, id, false)
+                    if (GuardState.wantedAccounts(ctx).isNullOrEmpty()) GuardState.setWantRun(ctx, false)
+                    GuardState.log(ctx, "「${Accounts.labelOf(id)}」10 分钟内异常退出 $n 次，停止自愈（多半是配置或 jar 坏了）")
+                    LogBus.append("[系统] 10 分钟内异常退出 $n 次，不再自动拉起，请检查配置后手动启动", id)
+                } else {
+                    val delay = minOf(60_000L, 3_000L shl (n - 1).coerceAtMost(4))
+                    pendingReviveMs = delay
+                    GuardState.log(ctx, "「${Accounts.labelOf(id)}」异常退出（exit=$code），第 $n 次自愈")
+                    if (othersAlive && GuardState.isEnabled(ctx)) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            val still = GuardState.wantedAccounts(ctx)?.contains(id) ?: true
+                            if (still && Revive.shouldRun(ctx) && !ProxyRunner.isRunning(id)) {
+                                runCatching { revive(ctx) }
+                            }
+                        }, delay)
+                    }
+                }
+            }
+
+            if (!othersAlive) runCatching { ctx.stopService(Intent(ctx, ProxyService::class.java)) }
         }
     }
 }

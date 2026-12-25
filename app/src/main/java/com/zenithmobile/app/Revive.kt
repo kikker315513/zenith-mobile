@@ -34,7 +34,7 @@ object Revive {
             return
         }
         try {
-            ProxyService.start(app)
+            ProxyService.revive(app)
             GuardState.log(app, "已请求拉起代理（$reason）")
         } catch (t: Throwable) {
             GuardState.log(app, "拉起被拒（${t.javaClass.simpleName}: ${t.message}），改用闹钟兜底")
@@ -82,13 +82,13 @@ object Revive {
     }
 
     fun shouldRun(ctx: Context): Boolean {
-        if (!Prefs.guardEnabled) return false
+        if (!GuardState.isEnabled(ctx)) return false
         if (GuardState.isUserStopped(ctx)) return false
         return GuardState.wantRun(ctx)
     }
 
     private fun whyNot(ctx: Context): String = when {
-        !Prefs.guardEnabled -> "保活总开关关着"
+        !GuardState.isEnabled(ctx) -> "保活总开关关着"
         GuardState.isUserStopped(ctx) -> "用户主动停止了"
         !GuardState.wantRun(ctx) -> "代理本来就没在跑"
         else -> "不该拉"

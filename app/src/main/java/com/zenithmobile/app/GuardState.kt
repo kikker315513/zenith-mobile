@@ -74,7 +74,51 @@ object GuardState {
         }
     }
 
-    // ---------------- 崩溃计数 ----------------
+    // ---------------- 保活总开关（跨进程）----------------
+
+    private const val FILE_ON = "guard.on"
+
+    /**
+     * SharedPreferences 在 :guard 进程里只在启动时读一次，之后主进程改了它看不见。
+     * 所以开关另外落一份文件，两个进程都以文件为准；老版本升级上来还没有文件时回退到 Prefs。
+     */
+    fun isEnabled(ctx: Context): Boolean {
+        val f = file(ctx, FILE_ON)
+        if (!f.exists()) return Prefs.guardEnabled
+        return runCatching { f.readText().trim() == "1" }.getOrDefault(Prefs.guardEnabled)
+    }
+
+    fun setEnabled(ctx: Context, on: Boolean) {
+        Prefs.guardEnabled = on
+        runCatching { file(ctx, FILE_ON).writeText(if (on) "1" else "0") }
+    }
+
+    // ---------------- 期望运行的账号 ----------------
+
+    private const val FILE_ACCOUNTS = "guard.accounts"
+
+    /** 用户希望在跑的账号；null = 没有记录（老版本升级），调用方按「全部」处理 */
+    @Synchronized
+    fun wantedAccounts(ctx: Context): Set<String>? {
+        val f = file(ctx, FILE_ACCOUNTS)
+        if (!f.exists()) return null
+        return runCatching {
+            f.readText().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        }.getOrNull()
+    }
+
+    @Synchronized
+    fun setWantedAccounts(ctx: Context, ids: Set<String>) {
+        runCatching { file(ctx, FILE_ACCOUNTS).writeText(ids.joinToString(",")) }
+    }
+
+    @Synchronized
+    fun setAccountWanted(ctx: Context, id: String, on: Boolean) {
+        val now = wantedAccounts(ctx) ?: ProxyRunner.runningIds().toSet()
+        setWantedAccounts(ctx, if (on) now + id else now - id)
+    }
+
+    // ---------------- 崩溃计数（按账号）----------------
 
     private const val FILE_CRASH = "guard.crash"
     private const val CRASH_WINDOW_MS = 10 * 60 * 1000L
@@ -84,9 +128,9 @@ object GuardState {
      * 用它是为了防止「配置写坏了 → 进程秒退 → 看门狗拉起 → 又秒退」的死循环，
      * 那种循环会发热、掉电，比不保活还糟。
      */
-    fun bumpCrash(ctx: Context): Int {
+    fun bumpCrash(ctx: Context, accountId: String): Int {
         val now = System.currentTimeMillis()
-        val f = file(ctx, FILE_CRASH)
+        val f = file(ctx, "$FILE_CRASH.$accountId")
         val old = runCatching {
             f.readText().trim().split(',').mapNotNull { it.toLongOrNull() }
         }.getOrDefault(emptyList())
@@ -95,9 +139,12 @@ object GuardState {
         return recent.size
     }
 
-    /** 跑起来之后清零 */
-    fun clearCrash(ctx: Context) {
-        runCatching { file(ctx, FILE_CRASH).delete() }
+    /**
+     * 用户亲手启动时清零。
+     * 不能「一跑起来就清」：起得来、过几十秒又崩的情况会永远凑不满 3 次，熔断形同虚设。
+     */
+    fun clearCrash(ctx: Context, accountId: String) {
+        runCatching { file(ctx, "$FILE_CRASH.$accountId").delete() }
     }
 
     // ---------------- 日志 ----------------

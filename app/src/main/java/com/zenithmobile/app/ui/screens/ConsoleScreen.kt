@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,6 +60,7 @@ import com.zenithmobile.app.Prefs
 import com.zenithmobile.app.ProxyRunner
 import com.zenithmobile.app.ServerChat
 import com.zenithmobile.app.ui.MainViewModel
+import com.zenithmobile.app.ui.components.PageTitle
 import com.zenithmobile.app.ui.components.ScrollToBottomBall
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,12 +84,16 @@ fun ConsoleScreen(vm: MainViewModel) {
     val listState = rememberLazyListState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
+    /** 每 +1 就滚到最底部一次 */
+    val followTick = remember { mutableIntStateOf(0) }
+
     // 首次进入：后台取一次历史日志
     androidx.compose.runtime.LaunchedEffect(Unit) {
         val snapshot = withContext(kotlinx.coroutines.Dispatchers.IO) {
             LogBus.snapshot()
         }
         lines = snapshot
+        followTick.value++      // 进来先看最新的，不是停在最旧那行
     }
 
     // 导出日志：SAF 选保存位置后写入
@@ -114,7 +120,6 @@ fun ConsoleScreen(vm: MainViewModel) {
     //   每来一行都查一次会白费工夫。
     val pending = remember { java.util.concurrent.ConcurrentLinkedQueue<String>() }
     val pendingCount = remember { java.util.concurrent.atomic.AtomicInteger(0) }
-    val flushTick = remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
         val listener: (String) -> Unit = { line ->
@@ -147,14 +152,17 @@ fun ConsoleScreen(vm: MainViewModel) {
                     pendingCount.decrementAndGet()
                 }
                 if (batch.isNotEmpty()) {
+                    // ★ 「是不是在底部」必须在塞新行之前判断。
+                    //   以前是塞完再比最后可见行号，新行一进来永远差一截，结果从不跟随。
+                    val wasAtBottom = !listState.canScrollForward
                     lines = if (lines.size + batch.size > 2000) {
                         // 超上限：丢掉最旧的，只保留尾部 2000 行
-                        val keep = 2000 - batch.size
+                        val keep = (2000 - batch.size).coerceIn(0, lines.size)
                         lines.subList(lines.size - keep, lines.size) + batch
                     } else {
                         lines + batch
                     }
-                    flushTick.value++
+                    if (wasAtBottom) followTick.value++
                 }
             }
         }
@@ -167,41 +175,33 @@ fun ConsoleScreen(vm: MainViewModel) {
     //      日志快时动画被不断打断重启，本身就是卡顿源。改成瞬时 scrollToItem。
     //   2) 用户手动往上翻看历史时不该被强行拽回底部。
     //      只有「本来就在底部附近」才跟随。
-    LaunchedEffect(flushTick.value) {
+    LaunchedEffect(followTick.value) {
         if (lines.isEmpty()) return@LaunchedEffect
         // ★ 用户正在滑就绝不跟随。原来只用「距底部 3 行内」判断，
         //   往上轻轻一滑仍在容差内，立刻被 scrollToItem 拽回底部，
         //   手感就是「怎么都滑不上去」。
         if (listState.isScrollInProgress) return@LaunchedEffect
-        val info = listState.layoutInfo
-        val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val atBottom = last >= lines.size - 1
-        if (atBottom) listState.scrollToItem(lines.lastIndex)
+        listState.scrollToItem(lines.lastIndex)
     }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(10.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
     ) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(
-                "日志 / 控制台", fontSize = 16.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+        PageTitle("日志") {
             TextButton(onClick = { exportLauncher.launch(LogExport.fileName()) }) {
-                Text("导出", fontSize = 12.sp)
+                Text("导出", fontSize = 13.sp)
             }
-            TextButton(onClick = { lines = emptyList(); LogBus.clear() }) { Text("清空", fontSize = 12.sp) }
+            TextButton(onClick = { lines = emptyList(); LogBus.clear() }) { Text("清空", fontSize = 13.sp) }
         }
 
         // 日志区
         var logsBoxWidth by remember { mutableIntStateOf(0) }
         // 悬浮球展开/收起，提升到这里：点日志空白处也要能收起来
         var ballExpanded by remember { mutableStateOf(true) }
+        val hasMoreBelow by remember { androidx.compose.runtime.derivedStateOf { listState.canScrollForward } }
         androidx.compose.foundation.layout.Box(
             Modifier
                 .weight(1f)
@@ -236,9 +236,14 @@ fun ConsoleScreen(vm: MainViewModel) {
                 contentType = { _, _ -> "log" }
             ) { _, line ->
                 Text(
-                    line, fontFamily = FontFamily.Monospace, fontSize = 10.5.sp,
-                    lineHeight = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    line, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = when {
+                        line.contains("ERROR") || line.contains("失败") -> MaterialTheme.colorScheme.error
+                        line.contains("WARN") -> pillColor(com.zenithmobile.app.ui.PillKind.Warn)
+                        line.contains("[系统]") || line.contains("] > ") -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                 )
             }
 
@@ -246,7 +251,7 @@ fun ConsoleScreen(vm: MainViewModel) {
 
             // 悬浮球：还有内容在下面时才显示；静置几秒自动缩成小竖条，
             // 点一下重新展开，按住可拖动，缩回时吸附到最近的一侧。
-            ScrollToBottomBall(
+            if (hasMoreBelow) ScrollToBottomBall(
                 expanded = ballExpanded,
                 onExpandedChange = { ballExpanded = it },
                 parentWidth = logsBoxWidth,
@@ -284,7 +289,7 @@ fun ConsoleScreen(vm: MainViewModel) {
             Spacer(Modifier.width(8.dp))
             Text(
                 if (toServer) "给游戏内发聊天" else "给代理下命令",
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -318,7 +323,7 @@ fun ConsoleScreen(vm: MainViewModel) {
                 onValueChange = { cmd = it },
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp),
+                    .heightIn(min = 52.dp),
                 placeholder = {
                     Text(
                         if (toServer) "输入要发到游戏内的聊天" else "输入代理命令，例如 connect",
@@ -337,8 +342,8 @@ fun ConsoleScreen(vm: MainViewModel) {
             IconButton(
                 onClick = { send(vm, cmd, toServer) { cmd = "" } },
                 modifier = Modifier
-                    .height(46.dp)
-                    .width(46.dp)
+                    .height(52.dp)
+                    .width(52.dp)
                     .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
             ) {
                 Icon(Icons.Filled.Send, contentDescription = "发送", tint = MaterialTheme.colorScheme.onPrimary)

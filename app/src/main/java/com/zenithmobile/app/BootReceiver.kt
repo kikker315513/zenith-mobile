@@ -18,7 +18,7 @@ class BootReceiver : BroadcastReceiver() {
 
         GuardState.log(app, "系统广播：$action")
 
-        if (!Prefs.guardEnabled) {
+        if (!GuardState.isEnabled(app)) {
             GuardState.log(app, "保活总开关关着，忽略")
             return
         }

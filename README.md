@@ -527,8 +527,7 @@ app/src/main/
 │   ├── Plugins.kt          # 插件扫描 / 开关 / 安装
 │   ├── McVersions.kt       # 版本 ↔ 协议号表
 │   ├── JarUpdater.kt       # 按通道下载 jar
-│   ├── SplashActivity.kt   # 启动页（承载下面的动画，演完跳主页）
-│   ├── SplashLogoView.kt   # 启动动画：飞入 / 展开 / 上飞，一条时间轴自绘
+│   ├── SplashActivity.kt   # 启动页：星点升到天顶绽开 + 字标，一条时间轴自绘，演完跳主页
 │   ├── AuroraView.kt       # 主页底层的缓动光斑
 │   ├── Anim.kt             # pulse / pressFeedback 这类微动效扩展
 │   └── MainActivity / SettingsActivity / ConsoleActivity / NotifyActivity / PluginsActivity
@@ -574,4 +573,4 @@ PR 也欢迎 —— 各家 ROM 的后台保活和状态栏行为差别很大，�
   不是插件能自己决定的；2b2t 这类服务器对远处玩家实体有限制，超出范围就看不到。
 - 通知小图标是纯白矢量图（`ic_notification`），造型是「圆角方块 + 镂空向上箭头 + 一条推进线」，
   和应用图标同源。系统会给它染色（深色状态栏染白、浅色染黑），所以别在里面放颜色。
-- 启动动画约 1.5 秒。从桌面图标冷启动才会播；从通知点进来直接进主页，不绕这一下。
+- 启动动画约 1.6 秒。从桌面图标冷启动才会播；从通知点进来直接进主页，不绕这一下。

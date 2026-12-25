@@ -61,13 +61,37 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import com.zenithmobile.app.GuardActivity
+import com.zenithmobile.app.ui.components.MenuRow
+import com.zenithmobile.app.ui.components.PageTitle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 
 /**
  * 设置页。★ save() 的 18 项 Prefs 写入 + AutoLogin.reset + ConfigRepo.apply 不能丢。
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
+    // ★ 表单是按账号读的：切换查看的账号后必须整个重建。
+    //   以前没重建，切到 B 之后表单里还是 A 的内容，一保存就把 A 的服务器、
+    //   端口、登录指令全写进了 B。
+    val rev = Accounts.rev
+    val who = remember(rev) { Accounts.activeId }
+    val scroll = rememberScrollState()      // 放在 key 外面，切账号不跳回顶部
+    androidx.compose.runtime.key(who) { SettingsContent(vm, onOpenSub, scroll) }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsContent(
+    vm: MainViewModel,
+    onOpenSub: (String) -> Unit,
+    scroll: androidx.compose.foundation.ScrollState
+) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -105,6 +129,33 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
     var savedSnap by remember { mutableStateOf(snapshot()) }
     val dirty by remember { derivedStateOf { snapshot() != savedSnap } }
     androidx.compose.runtime.LaunchedEffect(dirty) { vm.settingsDirty = dirty }
+
+    // 在「进服自动登录」子页里改了开关：同步过来，别让这里的旧值在保存时盖回去
+    androidx.compose.runtime.LaunchedEffect(vm.autoLoginRev) {
+        if (vm.autoLoginRev > 0 && autoLoginOn != Prefs.autoLoginEnabled) {
+            val wasClean = !dirty
+            autoLoginOn = Prefs.autoLoginEnabled
+            if (wasClean) savedSnap = snapshot()
+        }
+    }
+
+    /** 切换查看的账号；有没保存的改动先问一句 */
+    fun viewAccount(id: String) {
+        if (!dirty) { AccountSwitch.switchTo(ctx, id); vm.refresh(); return }
+        vm.dialog = com.zenithmobile.app.ui.UiDialog(
+            title = "设置有未保存的改动",
+            body = "切换账号后，这里会换成另一个账号的设置。要先保存吗？",
+            positive = "保存并切换" to {
+                if (vm.saveSettingsNow()) {
+                    if (ProxyRunner.isAlive) vm.toast("已保存，重启那个账号后生效")
+                    AccountSwitch.switchTo(ctx, id)
+                    vm.refresh()
+                }
+            },
+            neutral = "不保存" to { AccountSwitch.switchTo(ctx, id); vm.refresh() },
+            negative = "取消" to null
+        )
+    }
 
     // 网络枚举是阻塞操作（要遍历系统所有网卡），绝对不能在组合阶段跑。
     //
@@ -191,8 +242,8 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         Prefs.keepAwake = keepAwake
         Prefs.autoConnect = autoConnect
         Prefs.allowOfflineClients = allowOffline
-        // ★ AutoLogin.reset
-        AutoLogin.reset()
+        // ★ AutoLogin.reset（只重置当前账号，别的号正在服里，重置会让它们又发一遍）
+        AutoLogin.reset(Accounts.activeId)
 
         var note = ""
         if (autoLoginOn && tplEmpty) note = "；登录指令是空的，已关掉自动登录"
@@ -237,22 +288,24 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         }
     }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 18.dp)
+            .verticalScroll(scroll)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Text("服务器 / 版本", fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-        Dim("改完点底部「保存并应用」，运行中会提示重启", Modifier.padding(top = 2.dp))
+        PageTitle("设置", "改完点「保存并应用」，运行中会提示重启")
 
         Spacer(Modifier.height(16.dp))
         // ---- 多账号 ----
         ZenithCard {
-            // 读变更计数 + 每秒重算一次运行状态：进程状态不在 Compose 的 State 里
+            // 进程状态不在 Compose 的 State 里，每秒重取一次。
+            // runningIds 必须真的读到 tick，否则 tick 变了也不会触发重组
             val rev = Accounts.rev
             var tick by remember { mutableStateOf(0) }
+            val runningIds = remember(tick, rev) { ProxyRunner.runningIds().toSet() }
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 while (true) {
                     kotlinx.coroutines.delay(1000)
@@ -263,8 +316,6 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             var showDel by remember { mutableStateOf(false) }
             var newName by remember { mutableStateOf("") }
 
-            val runningCount = Accounts.list().count { ProxyRunner.isRunning(it.id) }
-
             CardTitle("账号（可同时运行）")
             Spacer(Modifier.height(6.dp))
             Dim(
@@ -274,7 +325,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Spacer(Modifier.height(10.dp))
 
             Accounts.list().forEach { a ->
-                val running = ProxyRunner.isRunning(a.id)
+                val running = a.id in runningIds
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -282,25 +333,26 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(
                             a.label + if (Accounts.activeId == a.id) "  · 查看中" else "",
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (Accounts.activeId == a.id)
                                 androidx.compose.ui.text.font.FontWeight.SemiBold
                             else androidx.compose.ui.text.font.FontWeight.Normal
                         )
                         Text(
                             if (running) "运行中 · 端口 ${Scope.with(a.id) { Prefs.bindPort }}" else "已停止",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (Accounts.activeId != a.id) {
-                        TextButton(onClick = { AccountSwitch.switchTo(ctx, a.id) }) {
+                        TextButton(onClick = { viewAccount(a.id) }) {
                             Text("查看", fontSize = 12.sp)
                         }
                     }
                     OutlinedButton(
                         onClick = {
                             if (running) ProxyService.stopOne(ctx, a.id)
+                            else if (Bootstrap.needsInstall(ctx)) vm.toast("还没装运行环境，先去主页安装")
                             else ProxyService.startOne(ctx, a.id)
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp)
@@ -313,9 +365,12 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { ProxyService.start(ctx); vm.toast("正在启动全部账号…") },
+                    onClick = {
+                        if (Bootstrap.needsInstall(ctx)) vm.toast("还没装运行环境，先去主页安装")
+                        else { ProxyService.start(ctx); vm.toast("正在启动全部账号…") }
+                    },
                     contentPadding = PaddingValues(horizontal = 12.dp)
-                ) { Text(if (runningCount > 1) "全部重启" else "全部启动", fontSize = 12.sp) }
+                ) { Text("全部启动", fontSize = 12.sp) }
                 OutlinedButton(
                     onClick = { ProxyService.stop(ctx); vm.toast("正在停止全部账号…") },
                     contentPadding = PaddingValues(horizontal = 12.dp)
@@ -346,7 +401,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                         TextButton(onClick = {
                             val item = Accounts.create(ctx, newName.trim())
                             showNew = false
-                            AccountSwitch.switchTo(ctx, item.id)
+                            vm.refresh()
                             vm.toast("已创建「${item.label}」")
                         }) { Text("创建并切换") }
                     },
@@ -416,6 +471,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
                 bindPort = bindPort,
                 loading = netLoading,
                 rows = netRows,
+                allowLan = allowLan,
                 activeIface = activeIface
             )
             Spacer(Modifier.height(8.dp))
@@ -660,32 +716,48 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
         Text("更多", fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
         ZenithCard {
-            listOf(
-                "进服自动登录" to "autologin",
-                "通知" to "notify",
-                "角色日记 · 本地提醒" to "events",
-                "外观 · 浅色 / 深色" to "appearance",
-                "内网穿透" to "public",
-                "关于 / 使用说明" to "about"
-            ).forEach { (label, route) ->
-                TextButton(onClick = { onOpenSub(route) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(label, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
-                }
-            }
             // 保活页是原生 XML 页面（带四步授权引导和实时状态），直接起 Activity
-            TextButton(
-                onClick = { ctx.startActivity(android.content.Intent(ctx, GuardActivity::class.java)) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("后台保活 / 防杀", fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
+            MenuRow(Icons.Filled.Favorite, "后台保活", "防止锁屏后被系统杀掉") {
+                ctx.startActivity(android.content.Intent(ctx, GuardActivity::class.java))
             }
+            MenuRow(Icons.Filled.Lock, "进服自动登录", "进服后按顺序发 /login 等指令") { onOpenSub("autologin") }
+            MenuRow(Icons.Filled.Notifications, "推送通知", "验证码、上下线、排队推到手机外面") { onOpenSub("notify") }
+            MenuRow(Icons.Filled.DateRange, "角色日记", "掉血、死亡、有人靠近的记录和提醒") { onOpenSub("events") }
+            MenuRow(Icons.Filled.Star, "外观", "浅色 / 深色、减少动效") { onOpenSub("appearance") }
+            MenuRow(Icons.Filled.Share, "内网穿透", "让外网的朋友也能连进来") { onOpenSub("public") }
+            MenuRow(Icons.Filled.Info, "关于", "使用说明、常见问题、QQ 群") { onOpenSub("about") }
         }
 
         Spacer(Modifier.height(16.dp))
-        Button(onClick = { save() }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.large) {
+        if (!dirty) Button(onClick = { save() }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = MaterialTheme.shapes.large) {
             Text("保存并应用", fontSize = 15.sp)
         }
-        Spacer(Modifier.height(28.dp))
+        // 有改动时底部会浮出保存条，多留一截免得挡住内容
+        Spacer(Modifier.height(if (dirty) 96.dp else 28.dp))
+    }
+
+    // 页面很长，保存按钮在最底下。一有改动就在屏幕底部浮出来，不用再翻到底
+    androidx.compose.animation.AnimatedVisibility(
+        visible = dirty,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()
+    ) {
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxWidth().padding(12.dp)
+        ) {
+            Row(
+                Modifier.padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("有未保存的改动", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Button(onClick = { save() }) { Text("保存并应用", fontSize = 14.sp) }
+            }
+        }
+    }
     }
 
     // 运行中保存 → 询问重启
@@ -697,8 +769,7 @@ fun SettingsScreen(vm: MainViewModel, onOpenSub: (String) -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     restartDialog = false
-                    ProxyRunner.stop()
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ ProxyService.start(ctx) }, 2500)
+                    ProxyService.restart(ctx)
                 }) { Text("重启") }
             },
             dismissButton = { TextButton(onClick = { restartDialog = false }) { Text("稍后") } }
@@ -733,6 +804,7 @@ private fun NetHintPanel(
     bindPort: String,
     loading: Boolean,
     rows: List<NetInfo.Iface>,
+    allowLan: Boolean,
     activeIface: String?
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -771,6 +843,9 @@ private fun NetHintPanel(
             shape = shape,
             onLongPress = { copyAddr("localhost:$p") }
         )
+
+        // 没开局域网时代理只听 127.0.0.1，列出别的地址只会误导
+        if (!allowLan) return@Column
 
         Spacer(Modifier.height(4.dp))
 
@@ -841,7 +916,7 @@ private fun AddrLine(
             modifier = Modifier.weight(1f)
         )
         if (active) {
-            Text("← 局域网连接", fontSize = 10.sp, color = cs.primary)
+            Text("← 现在走这个", fontSize = 10.sp, color = cs.primary)
         }
     }
 }

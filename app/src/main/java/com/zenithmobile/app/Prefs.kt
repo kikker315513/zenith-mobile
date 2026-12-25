@@ -160,9 +160,12 @@ object Prefs {
     // ---- 保活（:guard 守护进程）----
 
     /** 总开关：默认关。开了才会启用看门狗和自愈闹钟，需要用户自己授权 */
+    // ★ 保活管的是整个 App 进程，不属于某个账号，所以直接读写不带前缀的键。
+    //   以前走 Store，切到子账号查看时读到的是子账号那份（默认关），
+    //   主账号的保活会跟着一起失效。跨进程判断请用 GuardState.isEnabled。
     var guardEnabled: Boolean
-        get() = sp.getBoolean("guard_enabled", false)
-        set(v) = sp.edit().putBoolean("guard_enabled", v).apply()
+        get() = prefs.getBoolean("guard_enabled", false)
+        set(v) = prefs.edit().putBoolean("guard_enabled", v).apply()
 
     /** 最近一次体检时间，界面显示「多久没体检了」 */
     var guardCheckedAt: Long
@@ -181,11 +184,11 @@ object Prefs {
         set(v) = sp.edit().putString("channel_version", v).apply()
 
     // ---- 一次性提示标记 ----
-    fun getInstalledOnce(): Boolean = sp.getBoolean("flag_first_open", false)
-    fun setInstalledOnce() = sp.edit().putBoolean("flag_first_open", true).apply()
+    fun getInstalledOnce(): Boolean = prefs.getBoolean("flag_first_open", false)
+    fun setInstalledOnce() = prefs.edit().putBoolean("flag_first_open", true).apply()
 
-    fun getBatteryAsked(): Boolean = sp.getBoolean("flag_battery_asked", false)
-    fun setBatteryAsked() = sp.edit().putBoolean("flag_battery_asked", true).apply()
+    fun getBatteryAsked(): Boolean = prefs.getBoolean("flag_battery_asked", false)
+    fun setBatteryAsked() = prefs.edit().putBoolean("flag_battery_asked", true).apply()
 
     // ---- Discord 机器人（ZenithProxy 原生支持）----
     var discordEnable: Boolean
@@ -275,13 +278,13 @@ object Prefs {
     // ---- 外观 ----
     /** system（跟随系统）| light | dark */
     var themeMode: String
-        get() = sp.getString("theme_mode", "system") ?: "system"
-        set(v) = sp.edit().putString("theme_mode", v).apply()
+        get() = prefs.getString("theme_mode", "system") ?: "system"   // 全 App 一份，不分账号
+        set(v) = prefs.edit().putString("theme_mode", v).apply()
 
     /** 关掉之后：主页氛围光不跑、进场动画直接显示（省电 / 觉得晃眼时用） */
     var reduceMotion: Boolean
-        get() = sp.getBoolean("reduce_motion", false)
-        set(v) = sp.edit().putBoolean("reduce_motion", v).apply()
+        get() = prefs.getBoolean("reduce_motion", false)
+        set(v) = prefs.edit().putBoolean("reduce_motion", v).apply()
 
     // ---- 进服自动登录 / 自动指令 ----
     /** 进服后自动把下面几条指令发到游戏里（/login 密码 这类） */
