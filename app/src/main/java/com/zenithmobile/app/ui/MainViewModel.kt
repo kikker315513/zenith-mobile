@@ -644,6 +644,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun copyCoords() {
         val st = PlayerState.read(ctx)
         if (st == null || !st.online) { toast("还没进服，没有坐标"); return }
+        if (com.zenithmobile.app.Privacy.hideCoords) { toast("坐标已隐藏，先点「显示坐标」"); return }
         copy(st.coords, "")
     }
 

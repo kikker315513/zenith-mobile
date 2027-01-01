@@ -306,7 +306,7 @@ private fun MainUiState.toJson(perf: PerfUi): JSONObject {
             .put("food", player.food)
             .put("hpText", player.hpText)
             .put("foodText", player.foodText)
-            .put("coords", player.coords)
+            .put("coords", com.zenithmobile.app.Privacy.text(player.coords))
             .put("level", player.level)
             .put("hpColor", player.hpColor.name.lowercase())
             .put("hint", player.hint))

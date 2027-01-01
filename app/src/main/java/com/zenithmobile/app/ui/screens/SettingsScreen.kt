@@ -723,7 +723,7 @@ private fun SettingsContent(
             MenuRow(Icons.Filled.Lock, "进服自动登录", "进服后按顺序发 /login 等指令") { onOpenSub("autologin") }
             MenuRow(Icons.Filled.Notifications, "推送通知", "验证码、上下线、排队推到手机外面") { onOpenSub("notify") }
             MenuRow(Icons.Filled.DateRange, "角色日记", "掉血、死亡、有人靠近的记录和提醒") { onOpenSub("events") }
-            MenuRow(Icons.Filled.Star, "外观", "浅色 / 深色、减少动效") { onOpenSub("appearance") }
+            MenuRow(Icons.Filled.Star, "外观与隐私", "浅色 / 深色、隐藏坐标、减少动效") { onOpenSub("appearance") }
             MenuRow(Icons.Filled.Share, "内网穿透", "让外网的朋友也能连进来") { onOpenSub("public") }
             MenuRow(Icons.Filled.Info, "关于", "使用说明、常见问题、QQ 群") { onOpenSub("about") }
         }

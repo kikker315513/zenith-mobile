@@ -10,6 +10,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.getValue
@@ -33,22 +35,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BotCtlScreen(vm: BotCtlViewModel = viewModel(), onBack: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    val tab = vm.tab
     val tabs = listOf("状态", "白名单", "功能", "喊话", "地图", "设置")
     var overlay by remember { mutableStateOf<String?>(null) }
 
-    // 进入即自动读取插件配置并连接，无需手动填
-    LaunchedEffect(Unit) {
-        if (!vm.connected.value) vm.autoConnect()
-    }
-    LaunchedEffect(tab) {
-        if (vm.connected.value) {
-            when (tab) {
-                0 -> vm.refreshAll()
-                1 -> vm.refreshWhitelist()
-                4 -> vm.loadMapIndex()
-            }
-        }
+    // 进入即自动读取插件配置并连接；离开就停，不在后台空转
+    DisposableEffect(Unit) {
+        vm.open()
+        onDispose { vm.raidOpen = false; vm.close() }
     }
 
     val slideSpec = spring<IntOffset>(dampingRatio = 0.82f, stiffness = 320f)
@@ -81,17 +75,20 @@ fun BotCtlScreen(vm: BotCtlViewModel = viewModel(), onBack: () -> Unit) {
                         MinimalTab(
                             text = t,
                             selected = tab == i,
-                            onClick = { tab = i },
+                            onClick = { vm.selectTab(i) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                if (vm.busy.value.isNotEmpty()) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+                // 高度固定，忙碌时内容不会上下跳
+                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    if (vm.busy.value.isNotEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
+                if (vm.error.value.isNotEmpty() && !vm.connected.value) ErrorBanner(vm.error.value) { vm.reconnect() }
             }
-        }
+        },
+        bottomBar = { vm.result.value?.let { ResultBar(it) { vm.result.value = null } } }
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             AnimatedContent(
@@ -111,10 +108,10 @@ fun BotCtlScreen(vm: BotCtlViewModel = viewModel(), onBack: () -> Unit) {
                 when (t) {
                     0 -> StatusTab(vm)
                     1 -> WhitelistTab(vm)
-                    2 -> ToolsTab(vm, onOverlay = { overlay = it })
+                    2 -> ToolsTab(vm, onOverlay = { if (it == "raid") vm.openRaid() else vm.loadTargets(); overlay = it })
                     3 -> ChatTab(vm)
                     4 -> MapTab(vm)
-                    5 -> PanelTab(vm, onConnect = { vm.connect() })
+                    5 -> PanelTab(vm)
                 }
             }
         }
@@ -122,7 +119,58 @@ fun BotCtlScreen(vm: BotCtlViewModel = viewModel(), onBack: () -> Unit) {
 
     when (overlay) {
         "killaura" -> KillAuraOverlay(vm) { overlay = null }
-        "raid" -> RaidOverlay(vm) { overlay = null }
+        "raid" -> RaidOverlay(vm) { overlay = null; vm.raidOpen = false }
+    }
+}
+
+/** 连不上时说清楚原因和下一步，不让人对着一堆点了没反应的按钮猜 */
+@Composable
+private fun ErrorBanner(text: String, onRetry: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text, fontSize = 13.sp, lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onRetry) { Text("重试", fontSize = 13.sp) }
+    }
+}
+
+/** 操作结果固定在底部：以前显示在长页面的最下面，点了按钮看不到任何反应 */
+@Composable
+internal fun ResultBar(r: BotResult, onClose: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth().padding(10.dp)
+    ) {
+        Column(Modifier.padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    r.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    color = if (r.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onClose) { Text("关闭", fontSize = 12.sp) }
+            }
+            Text(
+                com.zenithmobile.app.Privacy.text(r.text),
+                fontSize = 13.sp, lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .heightIn(max = 190.dp)
+                    .verticalScroll(rememberScrollState())
+            )
+        }
     }
 }
 

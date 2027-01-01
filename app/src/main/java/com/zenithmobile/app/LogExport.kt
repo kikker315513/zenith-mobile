@@ -56,7 +56,7 @@ object LogExport {
             append("导出时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())}\n")
             append("共 ${LogBus.snapshot().size} 行\n")
             append("----------------------------------------\n")
-            LogBus.snapshot().forEach { append(mask(it)).append('\n') }
+            LogBus.snapshot().forEach { append(Privacy.text(mask(it))).append('\n') }
         }
         try {
             ctx.contentResolver.openOutputStream(uri)?.use { out ->

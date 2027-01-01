@@ -4,8 +4,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -21,23 +19,43 @@ object BotCtlApi {
 
     private const val UA = "BotCtl-Android/4.0"
 
-    data class Resp(val ok: Boolean, val body: String, val cookie: String = "")
+    data class Resp(val ok: Boolean, val body: String, val cookie: String = "", val code: Int = 200)
+
+    /** 非 2xx 时把面板给的原因掏出来 */
+    private fun fail(r: Resp): Exception {
+        val why = runCatching {
+            val o = JSONObject(r.body)
+            o.optString("error").ifEmpty { o.optString("message") }
+        }.getOrDefault("")
+        return Exception(why.ifEmpty { "面板返回 HTTP ${r.code}" })
+    }
+
+    /** 网络异常翻成人话 */
+    private fun net(t: Throwable): Throwable = when (t) {
+        is java.net.ConnectException -> Exception("连不上面板（${BotCtlPrefs.host}），代理可能还没启动完")
+        is java.net.SocketTimeoutException -> Exception("面板没有响应，稍后再试")
+        is java.net.UnknownHostException -> Exception("面板地址不对：${BotCtlPrefs.host}")
+        else -> t
+    }
 
     private fun base(): String = BotCtlPrefs.base()
 
-    /** 通用请求 */
-    private fun request(
-        path: String,
-        method: String = "GET",
-        json: String? = null,
-        cookie: Boolean = true,
-        acceptSse: Boolean = false
-    ): Resp {
+    /**
+     * 带 Cookie 的请求。代理一重启，插件内存里的登录状态就没了，旧 Cookie 全部 401；
+     * 所以遇到 401 自动重新登录一次再试，不用用户退出去重进。
+     */
+    private fun request(path: String, method: String = "GET", json: String? = null, cookie: Boolean = true): Resp {
+        val r = raw(path, method, json, cookie)
+        if (r.code != 401 || !cookie) return r
+        return if (loginNow().isSuccess) raw(path, method, json, true) else r
+    }
+
+    private fun raw(path: String, method: String, json: String?, cookie: Boolean): Resp {
         val conn = URL(base() + path).openConnection() as HttpURLConnection
         conn.apply {
             requestMethod = method
-            connectTimeout = 15000
-            readTimeout = if (acceptSse) 5000 else 20000
+            connectTimeout = 5000
+            readTimeout = 20000
             setRequestProperty("User-Agent", UA)
             if (cookie && BotCtlPrefs.cookie.isNotEmpty()) {
                 setRequestProperty("Cookie", BotCtlPrefs.cookie)
@@ -46,7 +64,6 @@ object BotCtlApi {
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 doOutput = true
             }
-            if (acceptSse) setRequestProperty("Accept", "text/event-stream")
         }
         try {
             if (json != null) {
@@ -56,55 +73,57 @@ object BotCtlApi {
             val setCookie = conn.getHeaderField("Set-Cookie") ?: ""
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            return Resp(code in 200..299, text, setCookie)
+            return Resp(code in 200..299, text, setCookie, code)
         } finally {
             conn.disconnect()
         }
     }
 
     // ---------- 认证 ----------
-    suspend fun login(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun login(): Result<String> = withContext(Dispatchers.IO) { loginNow() }
+
+    @Synchronized
+    private fun loginNow(): Result<String> =
         try {
             val body = JSONObject().apply {
                 put("username", BotCtlPrefs.user)
                 put("password", BotCtlPrefs.pass)
             }.toString()
-            val r = request("/api/auth/login", "POST", body, cookie = false)
-            if (!r.ok) return@withContext Result.failure(Exception("登录失败 HTTP ${r.body.take(80)}"))
+            val r = raw("/api/auth/login", "POST", body, cookie = false)
+            if (!r.ok) throw fail(r)
             var token = ""
             // 从 Set-Cookie 取
             val m = Regex("webui_token=([^;]+)").find(r.cookie)
             if (m != null) token = "webui_token=" + m.groupValues[1]
             // 从 body 取
             if (token.isEmpty()) {
-                runCatching { token = JSONObject(r.body).optString("token") }
-                    .onFailure { token = "" }
+                runCatching { JSONObject(r.body).optString("token") }.getOrDefault("")
+                    .takeIf { it.isNotEmpty() }?.let { token = "webui_token=$it" }
             }
             BotCtlPrefs.cookie = token
             Result.success(token)
-        } catch (t: Throwable) { Result.failure(t) }
-    }
+        } catch (t: Throwable) { Result.failure(net(t)) }
 
     suspend fun authStatus(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val r = request("/api/auth/status")
+            val r = raw("/api/auth/status", "GET", null, true)
             r.ok && runCatching { JSONObject(r.body).optBoolean("authenticated") }.getOrDefault(false)
         } catch (t: Throwable) { false }
     }
 
     /** 确保已登录 */
-    suspend fun ensureLogin(): Boolean {
-        if (BotCtlPrefs.cookie.isNotEmpty() && authStatus()) return true
-        return login().isSuccess
+    suspend fun ensureLogin(): Result<Unit> {
+        if (BotCtlPrefs.cookie.isNotEmpty() && authStatus()) return Result.success(Unit)
+        return login().map { }
     }
 
     // ---------- 状态 ----------
     suspend fun dashboard(): Result<JSONObject> = withContext(Dispatchers.IO) {
         try {
             val r = request("/api/dashboard")
-            if (!r.ok) Result.failure(Exception("HTTP ${r.body.take(80)}"))
+            if (!r.ok) Result.failure(fail(r))
             else Result.success(JSONObject(r.body))
-        } catch (t: Throwable) { Result.failure(t) }
+        } catch (t: Throwable) { Result.failure(net(t)) }
     }
 
     /** 执行命令（所有机器人操作的统一入口） */
@@ -112,37 +131,22 @@ object BotCtlApi {
         try {
             val body = JSONObject().put("command", cmd).toString()
             val r = request("/api/commands", "POST", body)
-            if (!r.ok) return@withContext Result.failure(Exception("HTTP ${r.body.take(80)}"))
+            if (!r.ok) return@withContext Result.failure(fail(r))
             val o = JSONObject(r.body)
             val out = o.optJSONArray("output")
-            val text = buildString {
-                if (out != null) for (i in 0 until out.length()) {
-                    append(out.optString(i)); append('\n')
-                }
-            }.ifEmpty { o.optString("output") }
-            Result.success(text)
-        } catch (t: Throwable) { Result.failure(t) }
+            val text = if (out == null) o.optString("output")
+            else (0 until out.length()).joinToString("\n") { out.optString(it) }
+            Result.success(text.trim())
+        } catch (t: Throwable) { Result.failure(net(t)) }
     }
 
     // ---------- 白名单 ----------
     suspend fun whitelist(): Result<JSONObject> = withContext(Dispatchers.IO) {
         try {
             val r = request("/api/whitelist")
-            if (r.ok) Result.success(JSONObject(r.body)) else Result.failure(Exception(r.body.take(80)))
-        } catch (t: Throwable) { Result.failure(t) }
+            if (r.ok) Result.success(JSONObject(r.body)) else Result.failure(fail(r))
+        } catch (t: Throwable) { Result.failure(net(t)) }
     }
-
-    suspend fun whitelistAdd(username: String, remove: Boolean = false): Result<String> =
-        withContext(Dispatchers.IO) {
-            try {
-                val body = JSONObject().apply {
-                    put("action", if (remove) "remove" else "add")
-                    put("username", username)
-                }.toString()
-                val r = request("/api/whitelist", "POST", body)
-                if (r.ok) Result.success(r.body) else Result.failure(Exception(r.body.take(80)))
-            } catch (t: Throwable) { Result.failure(t) }
-        }
 
     // ---------- helper 组（body 带 user/pass） ----------
     private fun authBody(): JSONObject = JSONObject().apply {
@@ -155,8 +159,15 @@ object BotCtlApi {
             try {
                 val body = authBody().apply(extra).toString()
                 val r = request(path, "POST", body, cookie = false)
-                if (r.ok) Result.success(JSONObject(r.body)) else Result.failure(Exception(r.body.take(100)))
-            } catch (t: Throwable) { Result.failure(t) }
+                if (!r.ok) throw fail(r)
+                // ★ 没做成的时候面板也回 200，只在内容里写 success=false
+                val o = JSONObject(r.body)
+                if (!o.optBoolean("success", true)) {
+                    throw Exception(o.optString("error").ifEmpty { o.optString("message") }
+                        .ifEmpty { o.optString("lastResult") }.ifEmpty { "没有成功" })
+                }
+                Result.success(o)
+            } catch (t: Throwable) { Result.failure(net(t)) }
         }
 
     suspend fun chatGet() = helperPost("/api/chat/get")
@@ -175,7 +186,7 @@ object BotCtlApi {
         try {
             val body = authBody().put("names", JSONArray(names)).toString()
             val r = request("/api/maps/delete", "POST", body)
-            if (r.ok) Result.success(r.body) else Result.failure(Exception(r.body.take(100)))
+            if (r.ok) Result.success(r.body) else Result.failure(fail(r))
         } catch (t: Throwable) { Result.failure(t) }
     }
 
@@ -183,15 +194,15 @@ object BotCtlApi {
         try {
             val body = authBody().put("names", JSONArray()).toString()
             val r = request("/api/maps/clear", "POST", body)
-            if (r.ok) Result.success(r.body) else Result.failure(Exception(r.body.take(100)))
+            if (r.ok) Result.success(r.body) else Result.failure(fail(r))
         } catch (t: Throwable) { Result.failure(t) }
     }
 
-    suspend fun mapIndex(bucket: Long): Result<JSONObject> = withContext(Dispatchers.IO) {
-        try {
-            val r = request("/maps/index_$bucket.json")
-            if (r.ok) Result.success(JSONObject(r.body)) else Result.failure(Exception("no index"))
-        } catch (t: Throwable) { Result.failure(t) }
+    /** 在 IO 线程调用 */
+    fun mapIndex(bucket: Long): Result<JSONObject> = runCatching {
+        val r = raw("/maps/index_$bucket.json", "GET", null, true)
+        if (!r.ok) throw fail(r)
+        JSONObject(r.body)
     }
 
     /**
@@ -231,6 +242,9 @@ object BotCtlApi {
             null
         }
     }
+
+    /** 面板就在这台手机上（不是手动填的远程地址） */
+    fun isLocal(): Boolean = !BotCtlPrefs.manual
 
     fun mapImageUrl(name: String): String = base() + "/maps/" + URLEncoder.encode(name, "UTF-8")
 }

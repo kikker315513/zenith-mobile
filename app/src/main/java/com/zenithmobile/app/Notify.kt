@@ -300,7 +300,7 @@ object Notify {
         if (Prefs.notifyUrl.isEmpty() && channelOf(kind).urlDefault.isEmpty()) return
         pool.execute {
             val r = runCatching {
-                send(kind, Prefs.notifyUrl, Prefs.notifyToken, Prefs.notifyTarget, title, body)
+                send(kind, Prefs.notifyUrl, Prefs.notifyToken, Prefs.notifyTarget, title, Privacy.text(body))
             }
             r.onSuccess { out ->
                 if (out.first in 200..299) LogBus.append("[通知] ${kindLabel(kind)} 推送成功")

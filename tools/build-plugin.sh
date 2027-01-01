@@ -17,7 +17,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/tools/state-plugin/src"
 RES="$ROOT/tools/state-plugin/res"
-API="$ROOT/app/src/main/assets/ZenithProxy.jar"
+# 可用 ZENITH_JAR 指定别处的 jar，就不用临时放进 assets（忘了删会被打进 APK）
+API="${ZENITH_JAR:-$ROOT/app/src/main/assets/ZenithProxy.jar}"
 OUT="$ROOT/app/src/main/assets/plugins/zn-state-bridge.jar"
 WORK="$ROOT/tools/state-plugin/build"
 
@@ -46,11 +47,11 @@ fi
 rm -rf "$WORK"
 mkdir -p "$WORK/classes" "$(dirname "$OUT")"
 
-echo "编译 $(basename "$SRC")/zenithmobile/bridge/StateBridge.java"
+echo "编译 zenithmobile/bridge/*.java"
 # -proc:none：ZenithProxy 自带注解处理器是 Java 21 编译的，用不上，跳过更省事
 "$JAVAC" --release 21 -proc:none -encoding UTF-8 \
     -cp "$API" -d "$WORK/classes" \
-    "$SRC/zenithmobile/bridge/StateBridge.java"
+    "$SRC"/zenithmobile/bridge/*.java
 
 echo "打包 META-INF / plugin.json"
 cp -r "$WORK/classes/." "$WORK/"

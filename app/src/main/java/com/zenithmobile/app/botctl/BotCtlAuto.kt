@@ -43,12 +43,4 @@ object BotCtlAuto {
         BotCtlPrefs.pass = c.pass
         return true
     }
-
-    /** 自动准备并登录：有配置就直接连 */
-    suspend fun autoConnect(ctx: Context): Result<String> {
-        if (!applyToPrefs(ctx)) {
-            return Result.failure(Exception("没有找到插件配置，请先启动一次代理让插件生成配置"))
-        }
-        return BotCtlApi.login()
-    }
 }

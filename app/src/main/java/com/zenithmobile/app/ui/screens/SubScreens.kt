@@ -471,7 +471,7 @@ fun EventsScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = color,
                         lineHeight = 17.sp
                     )
-                    Text(e.detail, fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(com.zenithmobile.app.Privacy.text(e.detail), fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -492,7 +492,7 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
     //   MaterialTheme 没换，所以要重启 App 才能看到深色。
     val mode = com.zenithmobile.app.ui.theme.ThemeState.mode
     val reduce = com.zenithmobile.app.ui.theme.ThemeState.reduceMotion
-    SubPageScaffold(title = "外观", onBack = onBack) { pad ->
+    SubPageScaffold(title = "外观与隐私", onBack = onBack) { pad ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -522,6 +522,19 @@ fun AppearanceScreen(vm: MainViewModel, onBack: () -> Unit = {}) {
                         else -> "跟随系统：手机开深色就深色，白天就是浅色。改动立刻生效，不用重启。"
                     },
                     Modifier.padding(top = 6.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            ZenithCard {
+                CardTitle("隐私")
+                Spacer(Modifier.height(6.dp))
+                SwitchRow("隐藏坐标", com.zenithmobile.app.Privacy.hideCoords, {
+                    com.zenithmobile.app.Privacy.changeHideCoords(it)
+                })
+                Dim(
+                    "主页、日志终端、角色日记、BotCtl 控制台、手机通知、外部推送和导出的日志都不再显示坐标，截图发群更放心。" +
+                        "只是显示时打码，关掉就能看回来。玩家自己在聊天里打出来的坐标不一定认得出。",
+                    Modifier.padding(top = 4.dp)
                 )
             }
             Spacer(Modifier.height(8.dp))

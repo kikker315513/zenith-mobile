@@ -53,7 +53,12 @@ fun StatusTab(vm: BotCtlViewModel) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (d?.optBoolean("connected") == true) "机器人在线" else "机器人离线",
+                        when {
+                            d?.optBoolean("connected") == true -> "机器人在线"
+                            d?.optBoolean("inQueue") == true -> "正在排队"
+                            d == null -> "还没连上面板"
+                            else -> "机器人离线"
+                        },
                         fontSize = 16.sp, fontWeight = FontWeight.Medium
                     )
                     Text(
@@ -62,14 +67,15 @@ fun StatusTab(vm: BotCtlViewModel) {
                     )
                 }
                 TextButton(onClick = { hide = !hide; BotCtlPrefs.hideSensitive = hide }) {
-                    Text(if (hide) "显示" else "隐藏", fontSize = 11.sp)
+                    Text(if (hide) "显示服务器" else "隐藏服务器", fontSize = 12.sp)
                 }
             }
             Spacer(Modifier.height(12.dp))
             val dd = d
             if (dd != null) {
-                InfoRow("服务器", if (hide) "***.***.***.***" else dd.optString("proxyAddress"))
-                InfoRow("Via 版本", dd.optString("viaVersion"))
+                // dashboard 里的 proxyAddress 是代理自己的监听地址，目标服务器要从 status 里拿
+                InfoRow("服务器", if (hide) "已隐藏" else BotCtlText.field(vm.statusText.value, "Server").ifEmpty { "—" })
+                InfoRow("Via 版本", dd.optString("viaVersion").ifEmpty { "没启用" })
                 dd.optJSONObject("latency")?.let { InfoRow("延迟", "${it.optInt("botLatency")} ms") }
                 if (dd.optBoolean("inQueue")) {
                     InfoRow("排队", "第 ${dd.optInt("queuePosition")} 位 · ${dd.optInt("queueOnlinePlayers")} 人在线")
@@ -80,7 +86,8 @@ fun StatusTab(vm: BotCtlViewModel) {
         }
 
         // 主机资源
-        d?.optJSONObject("system")?.let { s ->
+        // Android 不让读整机的 /proc/stat，本机面板这里全是 0，主页已有性能卡；只有连远程面板时才显示
+        d?.optJSONObject("system")?.takeIf { !BotCtlApi.isLocal() }?.let { s ->
             ZenithCard {
                 SectionHeader(Icons.Outlined.Info, "主机资源")
                 Spacer(Modifier.height(12.dp))
@@ -97,9 +104,9 @@ fun StatusTab(vm: BotCtlViewModel) {
         // 操作
         ZenithCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotBtn("上线", vm::connectBot, Modifier.weight(1f))
-                BotOutlineBtn("下线", vm::disconnectBot, Modifier.weight(1f))
-                BotOutlineBtn("刷新", vm::refreshAll, Modifier.weight(1f))
+                BotBtn("上线", { vm.run("connect", "上线") }, Modifier.weight(1f))
+                BotOutlineBtn("下线", { vm.run("disconnect", "下线") }, Modifier.weight(1f))
+                BotOutlineBtn("刷新", vm::refresh, Modifier.weight(1f))
             }
         }
 
@@ -108,8 +115,14 @@ fun StatusTab(vm: BotCtlViewModel) {
                 SectionHeader(Icons.Outlined.List, "状态详情")
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    vm.statusText.value, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                    lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    BotCtlText.clean(
+                        // 隐藏服务器时，详情里的那几行也要一起去掉，不然等于没藏
+                        if (hide) vm.statusText.value.lines()
+                            .filterNot { it.startsWith("Server:") || it.startsWith("Proxy IP:") }.joinToString("\n")
+                        else vm.statusText.value
+                    ).let { com.zenithmobile.app.Privacy.text(it) },
+                    fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -155,7 +168,6 @@ private fun fmtB(v: Double): String = when {
 fun WhitelistTab(vm: BotCtlViewModel) {
     val wl by vm.whitelist
     var name by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -167,6 +179,13 @@ fun WhitelistTab(vm: BotCtlViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Stat("状态", if (wl?.optBoolean("enabled") == true) "启用" else "关闭")
                 Stat("数量", "${wl?.optJSONArray("whitelist")?.length() ?: 0}")
+            }
+            if (wl != null && wl?.optBoolean("enabled") != true) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "现在没启用：设置里开了「允许离线客户端」，谁都能连，名单不起作用。",
+                    fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             wl?.optString("kickmsg")?.takeIf { it.isNotEmpty() }?.let {
                 Spacer(Modifier.height(6.dp))
@@ -182,19 +201,15 @@ fun WhitelistTab(vm: BotCtlViewModel) {
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotBtn("添加", { vm.whitelistAdd(name) { msg = it; if (msg == "已添加") name = "" } }, Modifier.weight(1f))
-                BotOutlineBtn("刷新", vm::refreshWhitelist, Modifier.weight(1f))
-            }
-            if (msg.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                BotBtn("添加", { vm.whitelistAdd(name) { name = "" } }, Modifier.weight(1f))
+                BotOutlineBtn("刷新", vm::refresh, Modifier.weight(1f))
             }
         }
 
         val arr = wl?.optJSONArray("whitelist")
         if (arr == null || arr.length() == 0) {
             Text(
-                "白名单是空的。添加玩家 ID 后，只有名单里的人能连进来。",
+                "白名单是空的。启用后，只有名单里的正版玩家能连进你的代理。",
                 fontSize = 12.sp, lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -226,7 +241,7 @@ fun WhitelistTab(vm: BotCtlViewModel) {
                                 fontFamily = FontFamily.Monospace
                             )
                         }
-                        TextButton(onClick = { vm.whitelistRemove(o.optString("username")) { msg = it } }) {
+                        TextButton(onClick = { vm.whitelistRemove(o.optString("username")) }) {
                             Text("删除", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                         }
                     }

@@ -110,8 +110,8 @@ object LocalNotify {
 
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(big))
+            .setContentText(Privacy.text(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(Privacy.text(big)))
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF25D0C0.toInt())
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.zenithmobile.app.LogBus
 import com.zenithmobile.app.LogExport
 import com.zenithmobile.app.Prefs
+import com.zenithmobile.app.Privacy
 import com.zenithmobile.app.ProxyRunner
 import com.zenithmobile.app.ServerChat
 import com.zenithmobile.app.ui.MainViewModel
@@ -190,7 +191,11 @@ fun ConsoleScreen(vm: MainViewModel) {
             .background(MaterialTheme.colorScheme.background)
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)
     ) {
+        val hideCoords = Privacy.hideCoords
         PageTitle("日志") {
+            TextButton(onClick = { Privacy.changeHideCoords(!hideCoords) }) {
+                Text(if (hideCoords) "显示坐标" else "隐藏坐标", fontSize = 13.sp)
+            }
             TextButton(onClick = { exportLauncher.launch(LogExport.fileName()) }) {
                 Text("导出", fontSize = 13.sp)
             }
@@ -236,7 +241,9 @@ fun ConsoleScreen(vm: MainViewModel) {
                 contentType = { _, _ -> "log" }
             ) { _, line ->
                 Text(
-                    line, fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                    // 只处理看得见的行，正则的开销可以忽略
+                    remember(line, hideCoords) { Privacy.text(line) },
+                    fontFamily = FontFamily.Monospace, fontSize = 11.sp,
                     lineHeight = 16.sp,
                     color = when {
                         line.contains("ERROR") || line.contains("失败") -> MaterialTheme.colorScheme.error
