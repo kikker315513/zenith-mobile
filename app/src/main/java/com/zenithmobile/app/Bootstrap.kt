@@ -57,7 +57,7 @@ object Bootstrap {
      * 用户手动删了会补回来；BUNDLED_REV 变了（插件升级）就强制覆盖旧版本，
      * 否则老用户装的还是 1.0.0，读不到 near 字段。
      */
-    private const val BUNDLED_REV = 5
+    private const val BUNDLED_REV = 6
 
     /**
      * 1.4.2：给所有账号补齐内置插件，并修掉老版本子账号的两个坑：

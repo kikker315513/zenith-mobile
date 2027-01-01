@@ -38,7 +38,7 @@ import java.util.Optional;
  *    代理自己就在队列里，Proxy#getQueuePosition / isInQueue 才是准确来源。
  *    q.inQueue 为 false 且 q.connected 为 true，就是已经进服了。
  * 1.4.0 新增：
- *  - 换维度后保留地图画，见 {@link MapKeeper}。
+ *  - 修地图画变空白 / 变黑，见 {@link MapKeeper}。
  */
 public final class StateBridge implements ZenithProxyPlugin {
 

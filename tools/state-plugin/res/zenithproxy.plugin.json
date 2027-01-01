@@ -1,7 +1,7 @@
 {
   "entrypoint": "zenithmobile.bridge.StateBridge",
   "id": "zenithmobile-state",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Writes player health/food/coords, nearby players and process CPU/RSS to zn-state.json for the Android app; keeps map art across dimension changes",
   "url": "https://github.com/rfresh2/ZenithProxy",
   "authors": ["ZenithMobile"],
