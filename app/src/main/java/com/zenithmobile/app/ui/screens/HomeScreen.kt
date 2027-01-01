@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenithmobile.app.Accounts
 import com.zenithmobile.app.Prefs
+import com.zenithmobile.app.Privacy
 import com.zenithmobile.app.ui.MainViewModel
 import com.zenithmobile.app.ui.PillKind
 import com.zenithmobile.app.ui.components.CardTitle
@@ -121,7 +122,7 @@ private fun PlayerCard(vm: MainViewModel) {
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                player.coords,
+                if (Privacy.hideCoords) "坐标已隐藏" else player.coords,
                 fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -131,6 +132,12 @@ private fun PlayerCard(vm: MainViewModel) {
                     .clickable { vm.copyCoords() }
                     .padding(vertical = 4.dp)
             )
+            TextButton(
+                onClick = { Privacy.changeHideCoords(!Privacy.hideCoords) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.height(32.dp)
+            ) { Text(if (Privacy.hideCoords) "显示坐标" else "隐藏", fontSize = 12.sp) }
+            Spacer(Modifier.width(4.dp))
             Text(
                 player.level, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

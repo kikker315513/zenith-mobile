@@ -37,6 +37,8 @@ import java.util.Optional;
  *  - q：队列状态。以前 App 只能从日志里正则抓 "Position in queue"，既慢又不全；
  *    代理自己就在队列里，Proxy#getQueuePosition / isInQueue 才是准确来源。
  *    q.inQueue 为 false 且 q.connected 为 true，就是已经进服了。
+ * 1.4.0 新增：
+ *  - 换维度后保留地图画，见 {@link MapKeeper}。
  */
 public final class StateBridge implements ZenithProxyPlugin {
 
@@ -52,6 +54,12 @@ public final class StateBridge implements ZenithProxyPlugin {
     @Override
     public void onLoad(PluginAPI api) {
         System.out.println("[ZenithBridge] state bridge loaded");
+        try {
+            MapKeeper.install();
+        } catch (Throwable e) {
+            // 换了别的代理版本、接口对不上时只少这个功能，状态照写
+            System.out.println("[ZenithBridge] map keeper disabled: " + e);
+        }
         Thread t = new Thread(this::loop, "zenith-state-bridge");
         t.setDaemon(true);
         t.start();

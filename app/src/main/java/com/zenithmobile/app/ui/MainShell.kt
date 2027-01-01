@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
@@ -52,6 +53,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateListOf
@@ -91,6 +93,31 @@ fun MainShell(
         // 动画规格是 spring，约 300ms 收敛；延迟 400ms 后恢复写入
         kotlinx.coroutines.delay(400)
         vm.endSwitch(selectedTab == MainTab.Home && subRoute == null)
+    }
+
+    // ★ 收起键盘不等于输入框失去焦点。4 个 Tab 常驻在组合树里，日志页的输入框就算
+    //   滑出屏幕也还占着焦点，一切回来（或从别的 App 回来）系统又把键盘弹出来。
+    //   所以两种情况都主动放开焦点：换页面时、键盘被收起时。对所有页面的输入框都生效。
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    androidx.compose.runtime.LaunchedEffect(selectedTab, subRoute) {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+    }
+    val ime = androidx.compose.foundation.layout.WindowInsets.ime
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.LaunchedEffect(ime, density) {
+        var wasOpen = false
+        androidx.compose.runtime.snapshotFlow { ime.getBottom(density) > 0 }.collectLatest { open ->
+            if (open) {
+                wasOpen = true
+            } else if (wasOpen) {
+                // 在两个输入框之间切换时，有的输入法会先收一下再弹，稍等确认是真的收了
+                kotlinx.coroutines.delay(200)
+                wasOpen = false
+                focus.clearFocus()
+            }
+        }
     }
 
     val saveableStateHolder = rememberSaveableStateHolder()

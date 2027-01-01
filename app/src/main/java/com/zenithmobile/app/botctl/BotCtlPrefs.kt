@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * BotCtl 面板配置存储。对应原 App 的 SharedPreferences "botctl4"。
- * 面板地址、账号、cookie、隐私开关、账号列表、服务器列表都存这里。
+ * 面板地址、账号、cookie、隐私开关都存这里。
  */
 object BotCtlPrefs {
     private const val NAME = "botctl_zenith"
@@ -28,18 +28,11 @@ object BotCtlPrefs {
     var hideSensitive: Boolean
         get() = sp().getBoolean("hide_sensitive", false)
         set(v) = sp().edit().putBoolean("hide_sensitive", v).apply()
-    var nearbyNotify: Boolean
-        get() = sp().getBoolean("nearby_notify", false)
-        set(v) = sp().edit().putBoolean("nearby_notify", v).apply()
-    var accountsJson: String
-        get() = sp().getString("accounts", "[]") ?: "[]"
-        set(v) = sp().edit().putString("accounts", v).apply()
-    var serversJson: String
-        get() = sp().getString("servers", "[]") ?: "[]"
-        set(v) = sp().edit().putString("servers", v).apply()
-    var lastPremium: String
-        get() = sp().getString("last_premium", "") ?: ""
-        set(v) = sp().edit().putString("last_premium", v).apply()
+
+    /** 用户手动指定了面板地址：不要再用本机插件的配置去覆盖它 */
+    var manual: Boolean
+        get() = sp().getBoolean("manual", false)
+        set(v) = sp().edit().putBoolean("manual", v).apply()
 
     /** 面板基础地址：host 可以带端口，也可以不带（默认 8080） */
     fun base(): String {

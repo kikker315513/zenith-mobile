@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -56,15 +58,33 @@ object MapImages {
 
     /** 每个进程内缓存已解码的位图，翻列表时不重复下载解码 */
     private val cache = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 4
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?) = size > 16
+    }
+
+    /** 生成、删除、手动刷新后 +1，界面据此重新核对每张图是不是换过了 */
+    var revision by mutableIntStateOf(0)
+        private set
+
+    @Synchronized
+    fun changed() { revision++ }
+
+    /**
+     * 缓存的键。不能只用文件名：不同账号会有同名的图，删掉后也可能再生成同名的图，
+     * 只认名字就会显示成别的账号的图或旧图。
+     * 本机按「完整路径 + 修改时间 + 大小」认，远程面板按「地址 + 文件名 + 刷新次数」认。
+     */
+    fun cacheKey(ctx: Context, name: String, revision: Int): String {
+        val local = if (BotCtlApi.isLocal()) localMapFile(ctx, name) else null
+        return if (local != null) "${local.path}|${local.lastModified()}|${local.length()}"
+        else "${BotCtlApi.mapImageUrl(name)}|${ConfigRepo.dir(ctx).path}|$revision"
     }
 
     @Synchronized
-    fun cached(url: String): Bitmap? = cache[url]
+    fun cached(key: String): Bitmap? = cache[key]
 
     @Synchronized
-    fun put(url: String, bmp: Bitmap) {
-        cache[url] = bmp
+    fun put(key: String, bmp: Bitmap) {
+        cache[key] = bmp
     }
 
     /**
@@ -73,12 +93,14 @@ object MapImages {
      * ★ 走 BotCtlApi.fetchMapBytes（带 Cookie），不用裸 URL：
      *   面板的 /maps 是静态路由，裸 URL 等于把图片公开给同网段任何人（issue #2）。
      */
-    suspend fun load(name: String): Bitmap? = withContext(Dispatchers.IO) {
-        cached(name)?.let { return@withContext it }
+    suspend fun load(ctx: Context, name: String, key: String): Bitmap? = withContext(Dispatchers.IO) {
+        cached(key)?.let { return@withContext it }
         try {
-            val bytes = BotCtlApi.fetchMapBytes(name) ?: return@withContext null
+            // 本机的图直接读文件，不绕一圈 HTTP；远程面板才下载
+            val local = if (BotCtlApi.isLocal()) localMapFile(ctx, name) else null
+            val bytes = local?.readBytes() ?: BotCtlApi.fetchMapBytes(name) ?: return@withContext null
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bytes.size) }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { put(name, it) }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.also { put(key, it) }
         } catch (t: Throwable) {
             null
         }
@@ -203,7 +225,8 @@ object MapImages {
         //   「定位所在位置」跳回 zenith/maps/，而不是复制一份去别处。
         //   targetSdk=28 下 file:// 只是 StrictMode 的告警，临时关掉即可，
         //   系统不会真的拦截（>=24 才会抛，但那是 VmPolicy 检查触发的）。
-        val local = localMapFile(ctx, name)
+        //   连的是远程面板时不能用：本机碰巧有同名的图，打开的就不是列表里那张。
+        val local = if (BotCtlApi.isLocal()) localMapFile(ctx, name) else null
         if (local != null) {
             val ok = withContext(Dispatchers.Main) {
                 try {
@@ -292,8 +315,20 @@ fun MapThumb(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    val bmp by produceState<Bitmap?>(initialValue = MapImages.cached(name), key1 = name) {
-        value = MapImages.load(name)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val revision = MapImages.revision
+    val cacheKey = remember(name, revision) { MapImages.cacheKey(ctx, name, revision) }
+    // key()：produceState 换了参数也会先留着上一张图，整块重建才不会闪出别的图
+    key(cacheKey) { MapThumbImage(name, cacheKey, modifier, contentScale) }
+}
+
+@Composable
+private fun MapThumbImage(name: String, cacheKey: String, modifier: Modifier, contentScale: ContentScale) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var failed by remember { mutableStateOf(false) }
+    val bmp by produceState<Bitmap?>(initialValue = MapImages.cached(cacheKey), key1 = cacheKey) {
+        value = MapImages.load(ctx, name, cacheKey)
+        failed = value == null
     }
     Box(
         modifier
@@ -311,7 +346,7 @@ fun MapThumb(
             )
         } else {
             Text(
-                "加载中…",
+                if (failed) "加载失败" else "加载中…",
                 fontSize = 10.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

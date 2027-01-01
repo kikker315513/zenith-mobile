@@ -24,25 +24,47 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.zenithmobile.app.botctl.BotCtlApi
 import com.zenithmobile.app.ui.components.SectionHeader
 import com.zenithmobile.app.ui.components.ZenithCard
-import org.json.JSONArray
-import org.json.JSONObject
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.rememberCoroutineScope
 
-/** 喊话页（云析风格） */
+/** 喊话页 */
 @Composable
 fun ChatTab(vm: BotCtlViewModel) {
     val st by vm.chatState
     var text by remember { mutableStateOf("") }
-    var interval by remember { mutableStateOf("60") }
-    var jitter by remember { mutableStateOf("0") }
-    var suffix by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
-    val ctx = LocalContext.current
+    var interval by remember { mutableStateOf("300") }
+    var jitter by remember { mutableStateOf("30") }
+    var suffix by remember { mutableStateOf(true) }
+    var loaded by remember { mutableStateOf(false) }
+
+    // 先把面板里存的设置填进来。以前输入框永远是空的，点保存就把原来的消息全清了
+    LaunchedEffect(st) {
+        val s = st ?: return@LaunchedEffect
+        if (loaded) return@LaunchedEffect
+        loaded = true
+        val arr = s.optJSONArray("messages")
+        text = (0 until (arr?.length() ?: 0)).joinToString("\n") { arr!!.optString(it) }
+        interval = s.optInt("intervalSec", 300).toString()
+        jitter = s.optInt("jitterSec", 30).toString()
+        suffix = s.optBoolean("letterSuffix", true)
+    }
+
+    fun save(enable: Boolean?) {
+        val msgs = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val sec = interval.trim().toIntOrNull()
+        val jit = jitter.trim().toIntOrNull()
+        val title = if (enable == true) "开启喊话" else "保存喊话设置"
+        when {
+            !loaded -> vm.fail(title, "还没读到面板里的设置，稍等一下再试")
+            enable == true && msgs.isEmpty() -> vm.fail(title, "先写至少一条消息")
+            sec == null || sec < 30 -> vm.fail(title, "间隔最少 30 秒，太快会被服务器当成刷屏")
+            jit == null || jit < 0 -> vm.fail(title, "抖动要填 0 或更大的数字")
+            else -> vm.saveChat(msgs, sec, jit, suffix, enable)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -54,30 +76,25 @@ fun ChatTab(vm: BotCtlViewModel) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column {
+                    val on = st?.optBoolean("enabled") == true
                     Text(
-                        if (st?.optBoolean("enabled") == true) "运行中" else "已停止",
+                        if (st == null) "读取中" else if (on) "运行中" else "已停止",
                         fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                        color = if (st?.optBoolean("enabled") == true) Color(0xFF4CAF50) else Color.Gray
+                        color = if (on) Color(0xFF4CAF50) else Color.Gray
                     )
-                    Text("状态", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("状态", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Column {
                     Text("${st?.optInt("sentCount") ?: 0}", fontSize = 17.sp, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
-                    Text("已发送", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("已发送", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BotBtn("开启", {
-                    vm.api { BotCtlApi.chatSet { put("enabled", true) }; vm.chatState.value = BotCtlApi.chatGet().getOrNull() }
-                }, Modifier.weight(1f))
-                BotOutlineBtn("停止", {
-                    vm.api { BotCtlApi.chatSet { put("enabled", false) }; vm.chatState.value = BotCtlApi.chatGet().getOrNull() }
-                }, Modifier.weight(1f))
-                BotOutlineBtn("立即发", {
-                    vm.api { val r = BotCtlApi.chatSend(); msg = r.getOrNull()?.optString("message") ?: "发送失败" }
-                }, Modifier.weight(1f))
+                BotBtn("开启", { save(true) }, Modifier.weight(1f))
+                BotOutlineBtn("停止", vm::stopChat, Modifier.weight(1f))
+                BotOutlineBtn("立即发", vm::sendChatNow, Modifier.weight(1f))
             }
         }
 
@@ -93,43 +110,24 @@ fun ChatTab(vm: BotCtlViewModel) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = interval, onValueChange = { interval = it }, label = { Text("间隔(秒)") },
+                    value = interval, onValueChange = { interval = it }, label = { Text("间隔秒（≥30）") },
                     modifier = Modifier.weight(1f), singleLine = true, shape = MaterialTheme.shapes.medium
                 )
                 OutlinedTextField(
-                    value = jitter, onValueChange = { jitter = it }, label = { Text("抖动(秒)") },
+                    value = jitter, onValueChange = { jitter = it }, label = { Text("随机抖动秒") },
                     modifier = Modifier.weight(1f), singleLine = true, shape = MaterialTheme.shapes.medium
                 )
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("末尾加随机字母（防重复检测）", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text("末尾加随机字母（防重复检测）", fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Switch(checked = suffix, onCheckedChange = { suffix = it })
             }
             Spacer(Modifier.height(8.dp))
-            BotBtn("保存设置", {
-                vm.api {
-                    val msgs = JSONArray().apply { text.lines().filter { it.isNotBlank() }.forEach { put(it) } }
-                    BotCtlApi.chatSet {
-                        put("messages", msgs)
-                        put("intervalSec", interval.toIntOrNull() ?: 60)
-                        put("jitterSec", jitter.toIntOrNull() ?: 0)
-                        put("letterSuffix", suffix)
-                    }
-                    withContextMain { Toast.makeText(ctx, "已保存", Toast.LENGTH_SHORT).show() }
-                }
-            }, Modifier.fillMaxWidth())
-            if (msg.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            BotBtn("保存设置", { save(null) }, Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(4.dp))
     }
-}
-
-private suspend fun withContextMain(block: () -> Unit) {
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { block() }
 }
 
 /** 把地图交给系统里的图片查看器 / 浏览器打开；失败用 Toast 提示，不静默。 */
@@ -148,6 +146,14 @@ fun MapTab(vm: BotCtlViewModel) {
     var radius by remember { mutableStateOf("6") }
     var zoom by remember { mutableStateOf<String?>(null) }
     val files by vm.mapFiles
+    var askClear by remember { mutableStateOf(false) }
+    if (askClear) AlertDialog(
+        onDismissRequest = { askClear = false },
+        title = { Text("清空所有地图？") },
+        text = { Text("会删掉这个账号 maps 文件夹里的全部图片，不能恢复。已经存进相册的不受影响。") },
+        confirmButton = { TextButton(onClick = { askClear = false; vm.clearMaps() }) { Text("清空") } },
+        dismissButton = { TextButton(onClick = { askClear = false }) { Text("取消") } }
+    )
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -159,7 +165,7 @@ fun MapTab(vm: BotCtlViewModel) {
         if (BotCtlPrefs.pass.isBlank()) {
             Text(
                 "面板还没设密码。插件把 /maps/* 当静态文件直接对外提供，同网段的人拿到地址就能下图。\n" +
-                    "去「面板 → 设置」点「生成面板密码」，重启代理后生效。",
+                    "去「设置」分页点「生成面板密码」，重启代理后生效。",
                 fontSize = 11.sp, lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -173,16 +179,22 @@ fun MapTab(vm: BotCtlViewModel) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = radius, onValueChange = { radius = it },
-                label = { Text("可视区块数") },
+                label = { Text("范围（1 ~ 16 区块）") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 shape = MaterialTheme.shapes.medium
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotBtn("生成", { vm.generateMap(radius.toIntOrNull() ?: 6) {} }, Modifier.weight(1f))
-                BotOutlineBtn("刷新", vm::loadMapIndex, Modifier.weight(1f))
-                BotOutlineBtn("清空", vm::clearMaps, Modifier.weight(1f))
+                BotBtn("生成", {
+                    val n = radius.trim().toIntOrNull()
+                    if (n == null || n !in 1..16) vm.fail("生成地图", "范围要填 1 到 16 之间的整数")
+                    else vm.generateMap(n)
+                }, Modifier.weight(1f))
+                BotOutlineBtn("刷新", vm::refreshMaps, Modifier.weight(1f))
+                BotOutlineBtn("清空", { askClear = true }, Modifier.weight(1f))
             }
+            Spacer(Modifier.height(6.dp))
+            BotOutlineBtn("导出看到的地图画", vm::renderHeldMaps, Modifier.fillMaxWidth())
         }
 
         if (files.isEmpty()) {
@@ -266,15 +278,16 @@ fun MapTab(vm: BotCtlViewModel) {
  * 目标服务器 & 游戏账号已在 Zenith 主界面，这里不再重复。
  */
 @Composable
-fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
+fun PanelTab(vm: BotCtlViewModel) {
     var host by remember { mutableStateOf(BotCtlPrefs.host) }
     var user by remember { mutableStateOf(BotCtlPrefs.user) }
     var pass by remember { mutableStateOf(BotCtlPrefs.pass) }
     var showPass by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(BotCtlPrefs.manual) }
     var autoMsg by remember { mutableStateOf("") }
     val ctx = LocalContext.current
-    val autoCreds = remember { BotCtlAuto.read(ctx) }
+    // 连上 / 断开时重新读一遍：刚启动完代理，配置可能是这会儿才生成的
+    val autoCreds = remember(vm.connected.value, vm.error.value) { BotCtlAuto.read(ctx) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -282,7 +295,7 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 面板安全：没密码时一键补齐（issue #2）
-        if (!PanelGuard.hasPassword(ctx)) {
+        if (remember(autoCreds, autoMsg) { PanelGuard.needsPassword(ctx) }) {
             ZenithCard {
                 SectionHeader(Icons.Outlined.Info, "面板安全")
                 Spacer(Modifier.height(10.dp))
@@ -326,12 +339,8 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 BotBtn(
                     if (vm.connected.value) "重新连接" else "连接面板",
-                    { vm.autoConnect() }, Modifier.fillMaxWidth()
+                    vm::reconnect, Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = { vm.autoConnect() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("重新读取配置", fontSize = 11.sp)
-                }
             } else {
                 Text(
                     "还没找到插件配置。先「启动代理」让 botctl-panel 跑一次，它会生成 config.json，之后这里会自动显示凭据。",
@@ -339,7 +348,7 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                BotBtn("重新读取", { vm.autoConnect() }, Modifier.fillMaxWidth())
+                BotBtn("重新读取", vm::reconnect, Modifier.fillMaxWidth())
             }
             if (vm.connected.value) {
                 Spacer(Modifier.height(10.dp))
@@ -392,10 +401,21 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 BotBtn("保存并连接", {
-                    BotCtlPrefs.host = host
-                    BotCtlPrefs.user = user
-                    BotCtlPrefs.pass = pass
-                    onConnect()
+                    if (host.isBlank()) vm.fail("手动连接", "先填面板地址")
+                    else {
+                        BotCtlPrefs.host = host.trim()
+                        BotCtlPrefs.user = user.trim()
+                        BotCtlPrefs.pass = pass
+                        // 记住是手动的：以前一进页面就被本机配置覆盖，填了等于没填
+                        BotCtlPrefs.manual = true
+                        vm.reconnect()
+                    }
+                }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                BotOutlineBtn("改回自动（连本机）", {
+                    BotCtlPrefs.manual = false
+                    manual = false
+                    vm.reconnect()
                 }, Modifier.fillMaxWidth())
             }
         }
@@ -405,7 +425,7 @@ fun PanelTab(vm: BotCtlViewModel, onConnect: () -> Unit) {
             SectionHeader(Icons.Outlined.Info, "说明")
             Spacer(Modifier.height(10.dp))
             Text(
-                "botctl-panel 插件跑在手机本机的 Zenith 代理里，App 与它同机，所以地址恒为 localhost:8080，账号密码直接从插件的 config.json 读取，不需要你手填。\n\n" +
+                "botctl-panel 插件跑在手机本机的 Zenith 代理里，App 与它同机，所以一般不用填地址，账号密码直接从插件的 config.json 读取，不需要你手填。\n\n" +
                     "配置文件：\nfiles/zenith/plugins/botctl/config.json",
                 fontSize = 11.5.sp, lineHeight = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

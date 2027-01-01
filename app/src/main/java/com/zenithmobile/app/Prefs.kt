@@ -286,6 +286,11 @@ object Prefs {
         get() = prefs.getBoolean("reduce_motion", false)
         set(v) = prefs.edit().putBoolean("reduce_motion", v).apply()
 
+    /** 隐藏坐标：主页、日志、日记、通知、导出一起生效。全 App 一份 */
+    var hideCoords: Boolean
+        get() = prefs.getBoolean("hide_coords", false)
+        set(v) = prefs.edit().putBoolean("hide_coords", v).apply()
+
     // ---- 进服自动登录 / 自动指令 ----
     /** 进服后自动把下面几条指令发到游戏里（/login 密码 这类） */
     var autoLoginEnabled: Boolean
