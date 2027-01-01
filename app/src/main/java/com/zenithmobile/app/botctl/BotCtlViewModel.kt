@@ -309,7 +309,7 @@ class BotCtlViewModel(app: Application) : AndroidViewModel(app) {
             loadMaps()
             MapImages.changed()
             val n = BotCtlText.field(out, "Map Count")
-            if (n.isEmpty() || n == "0") "机器人这次上线还没见过地图画（物品展示框或手里的地图）" else "已导出 $n 张"
+            if (n.isEmpty() || n == "0") "代理手上没有地图画的画面。先让机器人拿着地图，或走到挂着地图的展示框旁边；已经这样做了还是没有，就让机器人下线再上线，服务器会重新发一次。" else "已导出 $n 张"
         }
     }
 
